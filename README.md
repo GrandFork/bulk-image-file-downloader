@@ -37,6 +37,16 @@ The [four corrections](examples/repair.csv) bring the delivery to **9 of 9**. Fi
 - ZIP parts include a manifest. The full CSV records the file path, ZIP part, verification result and reason for a problem.
 - The [North](examples/corrections/North.csv) and [South](examples/corrections/South.csv) examples show the supplier-specific format. The Actor does not send messages.
 
+## Simulated pricing
+
+| What you receive | Price |
+| --- | --- |
+| New, distinct original | $0.002 for each started 2 MB per file |
+| Full catalog audit | $0.001 per eligible product with a final assessment |
+| Changed repair or recovery ZIP | $0.01 for each started 10 MB of retained originals, rounded once across all parts |
+
+There is no start or initial archive fee. The catalog summary shows the maximum rebuild fee for the next repair. Fixing the four sample gaps costs $0.008 for new files plus $0.010 for the rebuild. Replaying the same completed repair is free. See [how the estimates work](.actor/README.md#simulated-pricing).
+
 ## Source and use
 
 The [Actor guide](.actor/README.md) explains input mapping, file types, limits, retries and recovery. The sample files use synthetic data. Use only public files you have permission to download. Keep real inputs, reports, storage links and account credentials out of GitHub.

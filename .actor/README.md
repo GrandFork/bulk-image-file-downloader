@@ -18,6 +18,7 @@ Leave **Try five bundled files** on, leave the source fields empty and choose St
 | Different files in the ZIP | 5 | 5 |
 | Required positions satisfied | — | **5/9 (55.56%)** |
 | Products ready | — | **1 of 3** |
+| Simulated total for this run | $0.010 | $0.013 |
 
 A101 has both photos and a PDF. B202 needs a manual. South never submitted C303, so all three of its files are missing. North has 5 of 6 required files and South has 0 of 3. The independent master makes that last omission visible.
 
@@ -105,6 +106,7 @@ A `complete` run can still find missing files. Treat `partial` as unfinished wor
 | Find this output | Use it to |
 |---|---|
 | `summary.json`, `files.json` and `downloads.json` | Check the result ID, counts, run status, part sizes, checksums and storage warnings. |
+| `repair-estimate.json` and `events.json` | Check the rebuild estimate before replacement downloads and the simulated events after delivery. |
 | `part-0001.zip` and later parts | Download each standalone part. Keep its own manifest if you need to check that part separately. |
 | Dataset and `manifest.csv` | Trace source row, field, array index, product, status, reason, file type, size, dimensions, checksum, duplicate, part and path where applicable. Catalog also lists missing expected positions. |
 | `errors.csv`, `retry.json` and `enriched.json` | Review failures, prepare a retry and join paths back to your input. |
@@ -125,7 +127,7 @@ For a Catalog API repair, fill the blank `url` values in `retry.json` for the po
 
 **Catalog repair.**
 
-1. Save the original `resultId` from the summary. Give each supplier only its matching correction CSV. The Actor sends nothing automatically.
+1. Save the original `resultId` from the summary and check the [estimated rebuild fee](#simulated-pricing) in the latest catalog summary. Give each supplier only its matching correction CSV. The Actor sends nothing automatically.
 2. Ask the supplier to edit **only** `replacementUrl`. Keep headers and position IDs intact. A blank replacement leaves that issue open. Import identifier columns as text in spreadsheet software.
 3. Select `repair` with the same `catalogId`, the original result ID as `sourceSnapshotId` and a new `repairId`. Enter the supplier name in **Correction supplier** and paste that sheet into **Feed CSV**. Use a distinct repair ID for each return. For JSON corrections supply the supplier, SKU, variant, role, one-based position and replacement URL in `url`.
 4. Check the new summary and download the rebuilt package. New files inherit the previous folder and naming settings. For an older snapshot without naming settings, supply them on the first repair. Unchanged, available files can be reused. A failed replacement can leave the last valid file usable while the issue stays open. Missing patch rows never delete older files.
@@ -159,7 +161,28 @@ Checks are structural. A valid file can still contain unsafe content. Follow you
 
 MB means 1,000,000 bytes. These are ceilings. Failed transfers consume capacity and ZIP overhead can leave fewer files than expected. Use the **Resource limits** field to lower limits, for example `{"concurrency":4,"perHost":1}`. Keep related products together when splitting batches and use distinct catalog IDs for independent subsets.
 
-## Privacy, retention and costs
+## Simulated pricing
+
+**This build simulates Actor fees.** Apify may still charge for compute, storage and data transfer, including on demo runs and replays. Use `maxSimulatedUsd` to cap the simulated total in dollars. This setting cannot limit Apify platform costs.
+
+| Event | Simulated rate |
+|---|---|
+| Unique file delivered | $0.002 for the first 2 MB of each file, plus $0.002 for each additional started 2 MB. A 5 MB file costs $0.006. |
+| Full catalog audit | $0.001 per eligible product with a final assessment, including a confirmed absence. Pending, excluded and unscored products are free. |
+| Catalog archive rebuild | $0.01 per started 10 MB of existing files retained in a changed archive after a successful repair or recovery. |
+
+There is no start, dataset row or initial ZIP fee. Failed, skipped, duplicate and reused files incur no file fee. A repair adds no audit fee. A rebuild is free if it fails or leaves the set of available originals unchanged, even if a new URL points to an existing file. Replaying a completed repair adds no Actor fees.
+
+**Before a repair**, open the latest catalog’s `summary.json`. Under `nextRepairEstimate`, `existingBytes` shows the size of the existing originals and `maxMicroUsd` gives the upper bound for rebuilding those files. Newly delivered files are priced separately. The Actor writes an updated `repair-estimate.json` before downloading replacements.
+
+**After delivery**, check `rebuildBytes`, `rebuildMicroUsd` and the total `microUsd` in the new summary. Divide microdollars by 1,000,000 for USD. The Actor sums the original sizes of distinct retained files across all ZIP parts and rounds up once. ZIP overhead, new files and expired originals downloaded again during recovery do not count toward the rebuild.
+
+| Example repair | New files | Rebuild | Simulated total |
+|---|---:|---:|---:|
+| Fill all four sample gaps in one repair with four distinct files of up to 2 MB each | $0.008 | $0.010 | **$0.018** |
+| Retain 400 MB of originals and add one new 1 MB file | $0.002 | $0.400 | **$0.402** |
+
+## Privacy and retention
 
 Feed datasets, master datasets and selected history stores use read-only access. Choose resources in your own account. The Actor writes its delivery to the run dataset and key-value store. Catalog operations require restricted access on the named resources. If the access policy differs, the operation stops. Catalog operations also use a named key-value store for receipts and a request queue to coordinate updates. Review storage access in Apify Console, especially before sharing. Treat inputs, ZIPs, reports, history and access links as private.
 
@@ -168,8 +191,6 @@ Run files follow your Apify plan’s retention policy. Save your ZIPs, reports a
 If files expire, check the recovery estimate before retrieving anything again. Supply the matching `history.json` through **Saved history** or select its **History store** when needed. Start a separate `recover` request with the original catalog and result IDs. Leave `recoveryApproval` empty on this first request. Review the affected positions and estimate in `recovery.json`. To accept, send the same request with the value of `recovery.digest` in `recoveryApproval`. Changed recovery details require a fresh estimate.
 
 The built-in Catalog sample has a separate catalog ID, `grandfork-bundled-sample`. Keep your own catalog ID for live data.
-
-**Costs.** Use `maxSimulatedUsd` to limit simulated event totals. This setting cannot limit Apify compute, transfer or storage costs. Custom event amounts in this build are simulated. Apify platform charges may still apply to runs, storage and transfers. Check your plan before starting, including for the bundled example.
 
 ## Common fixes
 

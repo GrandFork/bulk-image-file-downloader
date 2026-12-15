@@ -1,3 +1,4 @@
+import { rebuildEstimate } from '../pricing/rebuild.ts'
 import { createHash, createHmac, randomBytes } from 'node:crypto'
 import { positions, productKey, slotKey, type ExpandedCatalog } from '../catalog/rules.ts'
 import type { Ports, Slot } from '../model.ts'
@@ -19,7 +20,7 @@ export interface RecoveryIndex {
   usable:number, ready:number, files:number, positions:PositionRecord[]
 }
 export interface Recovery {
-  ids:string[], hashes:string[], indexedFiles:number, downloadsAvailable:boolean, knownBytes:number,
+  rebuildEstimate?:ReturnType<typeof rebuildEstimate>, ids:string[], hashes:string[], indexedFiles:number, downloadsAvailable:boolean, knownBytes:number,
   unknowns:number, minMicroUsd:number, maxMicroUsd:number, digest:string
 }
 
@@ -119,12 +120,13 @@ export async function estimateRecovery(base:Snapshot|RecoveryIndex,p:Storage,ind
   const ids:string[]=[]
   const missing=new Map<string,number>()
   const checked=new Map<string,boolean>()
-  const all=new Set<string>()
+  const all=new Map<string,number>()
   for(const position of index.positions) {
     if(position.status!=='accepted') continue
     const {sha256,size,generation,ext}=position
     if(!sha256 || !size) throw missingProof()
-    all.add(sha256)
+    if(all.has(sha256)&&all.get(sha256)!==size) throw missingProof()
+    all.set(sha256,size)
     const key=JSON.stringify([generation,sha256,ext,size])
     if(!checked.has(key)) checked.set(key,await available(position,p))
     if(!checked.get(key)){
@@ -136,8 +138,9 @@ export async function estimateRecovery(base:Snapshot|RecoveryIndex,p:Storage,ind
   const hashes=[...missing.keys()]
   const knownBytes=[...missing.values()].reduce((sum,size)=>sum+size,0)
   // A replacement may fail, deduplicate or return a larger new file.
-  const facts={ids,hashes,indexedFiles:all.size,downloadsAvailable:!ids.length,knownBytes,
-    unknowns:ids.length,minMicroUsd:0,maxMicroUsd:ids.length*fileCost(25_000_000)}
+  const rebuild=rebuildEstimate(ids.length?[...all.values()].reduce((n,size)=>n+size,0)-knownBytes:0)
+  const facts={ids,hashes,rebuildEstimate:rebuild,indexedFiles:all.size,downloadsAvailable:!ids.length,knownBytes,
+    unknowns:ids.length,minMicroUsd:0,maxMicroUsd:ids.length*fileCost(25_000_000)+rebuild.maxMicroUsd}
   return {...facts,digest:fingerprint([index.owner,index.catalog,index.resultId,index.digest,facts,payload])}
 }
 export function validateApproval(estimate:Recovery,approval:string|undefined) {

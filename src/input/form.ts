@@ -89,10 +89,12 @@ export function parseForm(raw:unknown): Input {
     if(mode!=='catalog'||!Array.isArray(ids)||new Set(ids).size!==ids.length||
       ids.some(v=>typeof v!=='string'||!/^[-a-zA-Z0-9_]{1,80}$/.test(v)))throw Error('Invalid catalog store selection')
   }
+  if(raw.maxSimulatedUsd!==undefined && (typeof raw.maxSimulatedUsd!=='number' || !Number.isFinite(raw.maxSimulatedUsd) ||
+    raw.maxSimulatedUsd<0 || raw.maxSimulatedUsd>1_000_000))throw Error('Invalid simulation ceiling')
   if(demo) {
-    only(raw,['mode','operation','demo','catalogStoreIds'])
+    only(raw,['mode','operation','demo','catalogStoreIds','maxSimulatedUsd'])
     if(operation!=='full') throw Error('Demo requires full operation')
-    return {mode,operation,source:{kind:'demo'}}
+    return {mode,operation,source:{kind:'demo'},...(raw.maxSimulatedUsd!==undefined&&{maxSimulatedUsd:raw.maxSimulatedUsd})}
   }
   for(const key of texts) if(key in raw && !nonempty(raw[key])) throw Error('Invalid '+key)
   for(const key of ['datasetId','masterDatasetId','historyStoreId']){
@@ -118,8 +120,6 @@ export function parseForm(raw:unknown): Input {
   const master = select(raw,true)
   const source = select(raw,false) ?? (operation==='retry'||operation==='recover'?{kind:'json',rows:[]}:undefined)
   if(operation!=='full' && !raw.sourceSnapshotId) throw Error('Provide the source snapshot ID')
-  if(raw.maxSimulatedUsd!==undefined && (typeof raw.maxSimulatedUsd!=='number' || !Number.isFinite(raw.maxSimulatedUsd) ||
-    raw.maxSimulatedUsd<0 || raw.maxSimulatedUsd>1_000_000))throw Error('Invalid simulation ceiling')
   if(operation==='recover'&&mode!=='catalog')throw Error('Recovery requires a catalog')
   if(operation==='repair' && (mode!=='catalog'||!raw.repairId||!['csv','json'].includes(String(source?.kind))))
     throw Error('Repair requires Catalog, a repair ID and CSV or JSON corrections')

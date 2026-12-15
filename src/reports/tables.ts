@@ -1,3 +1,4 @@
+import { rebuildEstimate } from '../pricing/rebuild.ts'
 import {enriched} from './enrich.ts'
 import {renderReview} from './review.ts'
 import {thumbnailFile} from '../files/inspect.ts'
@@ -110,7 +111,9 @@ export async function writeTables(result:Result,ports:Ports,failures:Failure[]=[
     rows:(a?.issues??[]).map(slot=>({...identity(slot),url:''}))}:
     {mode:'standard',sourceSnapshotId:result.resultId,operation:'retry',rows:failures.filter(f=>f.reason!=='previously_delivered').map(f=>({...f.ref,reason:f.reason}))}
   await write('retry.json',JSON.stringify(retry))
-  const summary={...counts,provisional:(a as {provisional?:boolean})?.provisional??result.status!=='complete',originalBytes,archiveBytes,duplicateReferences:assignments.length-distinct.size,
+  const summary={...counts,
+    ...(catalog&&result.status==='complete'&&{nextRepairEstimate:rebuildEstimate(originalBytes)}),
+    provisional:(a as {provisional?:boolean})?.provisional??result.status!=='complete',originalBytes,archiveBytes,duplicateReferences:assignments.length-distinct.size,
     failed:failures.filter(f=>f.reason!=='pending'&&f.reason!=='previously_delivered').length,pending:failures.filter(f=>f.reason==='pending').length,newRows:rows.length,successfulReferences:assignments.length,usable:a?.usable??null,expected:a?.expected??null,
     coverage:a?.expected?a.usable/a.expected:null,ready:a?.ready??null,products:a?.products.length??null,issues:a?.issues.length??null,
     parts:delivery.parts,corrections,billing:'simulation'}

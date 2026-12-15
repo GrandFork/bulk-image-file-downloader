@@ -61,9 +61,13 @@ export async function resume(input:Input,p:Storage,normalizedFingerprint?:string
     throw Error('A dataset fingerprint is required before resuming')
   const {limits,maxSimulatedUsd:_cap,recoveryApproval:_,...source}=input as Input & {recoveryApproval?:string}
   const run=p.identity?.runId??''
-  const acrossRuns=input.operation==='repair'
+  const acrossRuns=input.operation==='repair'||input.operation==='recover'
+  // These only select a verified snapshot. Changing its transport or the
+  // ordering of explicit refresh positions cannot authorize another fee.
+  const identity=acrossRuns?{...source,inlineHistory:undefined,historyStoreId:undefined,
+    master:undefined,defaultSupplier:undefined,refresh:source.refresh?.slice().sort()}:source
   const fingerprint=hash(JSON.stringify(canonical([1,p.identity?.userId,p.identity?.actId,
-    acrossRuns?'':run,source,limits?.maxFileBytes,normalizedFingerprint])))
+    acrossRuns?'':run,identity,acrossRuns?undefined:limits?.maxFileBytes,normalizedFingerprint])))
   const pointer='work/'+fingerprint+'/current.json'
   const previous=await read<{generation:string}>(p,pointer)
   if(previous&&!/^[a-f0-9]{64}$/.test(previous.generation)) throw invalid()
@@ -91,6 +95,10 @@ export async function resume(input:Input,p:Storage,normalizedFingerprint?:string
     if(fact.target!==key||fact.generation!==generation) throw invalid()
     const e=fact.evidence
     verifyKey(e)
+    // A different cap cannot create a second repair ledger. Recheck the
+    // current size limit before reading an original staged under the old one.
+    if(limits?.maxFileBytes!==undefined&&e.size>limits.maxFileBytes)
+      throw Error('Staged file exceeds the current file size limit')
     const bytes=await p.storage.read(e.key)
     if(bytes.length!==e.size || hash(bytes)!==e.sha256) throw invalid()
     return e

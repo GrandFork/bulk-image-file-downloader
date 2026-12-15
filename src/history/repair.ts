@@ -1,3 +1,4 @@
+import {existingSize,rebuildEstimate} from '../pricing/rebuild.ts'
 import {recoverMaster} from './master-recovery.ts'
 import {resume} from '../state/journal.ts'
 import {createHash} from 'node:crypto'
@@ -60,9 +61,9 @@ export function validatePatch(refs:Ref[],source:Result,current:Result){
 }
 async function held(p:Ports,idx:RecoveryIndex,recovery?:Recovery,warning='Prior files unavailable. Review recovery before retrieval.',replay=false){
  const resultId=randomUUID()
- const r:Result={resultId,warning,recovery,replay,status:'held',files:0,requests:0,newRows:0,microUsd:0,reused:0,events:[],
+ const r:Result={resultId,warning,recovery,replay,status:'held',files:0,requests:0,newRows:0,microUsd:0,rebuildBytes:0,rebuildMicroUsd:0,reused:0,events:[],
    assignments:[],delivery:{entries:[],parts:[],pending:[]}}
- const summary={...r,sourceSnapshotId:idx.resultId,savedFiles:idx.files,savedUsable:idx.usable,savedReady:idx.ready}
+ const summary={...r,billing:'simulation',sourceSnapshotId:idx.resultId,savedFiles:idx.files,savedUsable:idx.usable,savedReady:idx.ready}
  await p.storage.write(runKey(resultId)+'/summary.json',JSON.stringify(summary))
  await p.storage.write(runKey(resultId)+'/recovery.json',JSON.stringify(summary))
  return r
@@ -86,7 +87,7 @@ export async function applyPatch(input:Input,p:Ports):Promise<Result>{
       if(bytes.length!==part.size||createHash('sha256').update(bytes).digest('hex')!==part.sha256)
         return held(p,idx,check,'Previously delivered ZIP failed verification.',true)
     }
-    return {...result,requests:0,attemptedBytes:0,wireBytes:0,microUsd:0,newRows:0,replay:true,events:[]}
+    return {...result,requests:0,attemptedBytes:0,wireBytes:0,microUsd:0,rebuildBytes:0,rebuildMicroUsd:0,newRows:0,replay:true,events:[]}
    }catch(e){
     if((e as NodeJS.ErrnoException).code!=='ENOENT')throw e
     const estimate=h.id===saved.resultId?await estimateRecovery(h.index,p):undefined
@@ -129,10 +130,15 @@ export async function applyPatch(input:Input,p:Ports):Promise<Result>{
    (priorFiles.get(slotKey(r.slot!))?.ref.url!==r.url&&!failedUrls.has(JSON.stringify([slotKey(r.slot!),r.url]))))
  const changed=new Set(refs.map(r=>slotKey(r.slot!)))
  const retained=base.assignments.filter(a=>!changed.has(slotKey(a.ref.slot!)))
- const cp=await resume(input,p,digest([base.resultId,refs]))
+ // Recovery approval binds the precise missing set and quote to its checkpoint.
+ const cp=await resume(input,p,digest(recover?[base.resultId,refs,estimate.digest]:[base.resultId,refs]))
  p={...p,checkpoint:cp}
  const id=cp.resultId
- const fetched=await fetchClaims(refs.map(ref=>({ref})),p,id,input.limits,base.catalog,retained,cp,base.assignments.filter(a=>!missing.has(a.evidence.sha256)))
+ const available=base.assignments.filter(a=>!missing.has(a.evidence.sha256))
+ const quote=rebuildEstimate(refs.length?existingSize(available):0)
+ await p.storage.write(runKey(id)+'/repair-estimate.json',JSON.stringify({...quote,billing:'simulation'}))
+ if(p.live)console.log(JSON.stringify({estimatedRebuildMaxMicroUsd:quote.maxMicroUsd}))
+ const fetched=await fetchClaims(refs.map(ref=>({ref})),p,id,input.limits,base.catalog,retained,cp,available)
  const failures=(base.failures??[]).filter(f=>!f.ref.slot||!changed.has(slotKey(f.ref.slot)))
  for(const f of fetched.failures){
    const prior=priorFiles.get(slotKey(f.ref.slot!))
@@ -156,7 +162,7 @@ export async function applyPatch(input:Input,p:Ports):Promise<Result>{
    if(prior&&!missing.has(prior.evidence.sha256))retained.push(prior)
    failures.push({...bad,reason:prior?'replacement_failed':'duplicate_photo'})
  }
- const validBase={...base,deliveredHashes:[...new Set([...(base.deliveredHashes??[]),...base.assignments.map(a=>a.evidence.sha256)])],assignments:base.assignments.filter(a=>!missing.has(a.evidence.sha256))}
+ const validBase={...base,deliveredHashes:[...new Set([...(base.deliveredHashes??[]),...base.assignments.map(a=>a.evidence.sha256)])],assignments:available}
  const partial=fetched.partial||recover&&fetched.failures.length>0
  const completed=await complete(input,p,id,[...retained,...fetched.assignments],fetched.requests,base.catalog,validBase,failures,partial,fetched)
  const result={...completed,deliveredHashes:[...new Set([...validBase.deliveredHashes,...completed.delivery.entries.map(e=>e.sha256)])]}

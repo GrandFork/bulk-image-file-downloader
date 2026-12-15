@@ -122,6 +122,8 @@ export interface Result {
   readonly status: 'complete' | 'partial' | 'held'
   readonly files: number
   readonly microUsd: number
+  readonly rebuildBytes?: number
+  readonly rebuildMicroUsd?: number
   readonly reused: number
   readonly newRows: number
   readonly replay?: boolean

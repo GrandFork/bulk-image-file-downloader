@@ -183,6 +183,9 @@ export function renderReview(summary:Record<string,unknown>, entries:readonly ob
       ['Ready products',count(summary.ready)+' / '+count(summary.products)],['Open issues',count(summary.issues)]]
     : [['Unique files',count(summary.files)],['Successful links',count(summary.successfulReferences)],
       ['Duplicates',count(rows.filter(r=>r.status==='duplicate').length)],['Rejected or pending',count(rows.filter(r=>['rejected','pending'].includes(r.status)).length)]]
+  const maxFee=(summary.nextRepairEstimate as {maxMicroUsd?:number}|undefined)?.maxMicroUsd
+  const estimateLine=typeof maxFee==='number'&&Number.isSafeInteger(maxFee)&&maxFee>=0
+    ?'<p>Estimated archive rebuild for the next repair · up to $'+(maxFee/1e6).toFixed(3)+' (simulated). New files are priced separately.</p>':''
   const parts = Array.isArray(summary.parts) ? summary.parts.map(p=>p?.name).filter(name=>typeof name==='string' && /^part-[0-9]+\.zip$/.test(name)) : []
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8">
@@ -196,6 +199,7 @@ export function renderReview(summary:Record<string,unknown>, entries:readonly ob
 <main><h1>${catalog?'Catalog':'Delivery'} review</h1>
 <p>${catalog?'Required positions count usable files, including retained originals.':'Standard delivery · Product coverage requires a catalog master and rules.'}</p>
 <dl>${metrics.map(([name,value])=>`<div><dt>${name}</dt><dd>${value}</dd></div>`).join('')}</dl>
+${estimateLine}
 <details><summary>How to open the files${parts.length?' · '+parts.length+' ZIP '+(parts.length===1?'part':'parts'):''}</summary>
 <p>Extract all ZIP parts into the folder containing this report. Keep the folder structure and the original manifest.csv beside review.html. Skip any prompts to overwrite the manifest. Select a filename to save the original.</p>
 ${parts.map(name=>`<a href="./${name}" download>${name} ↓</a>`).join('')}</details>

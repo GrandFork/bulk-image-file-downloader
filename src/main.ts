@@ -1,3 +1,4 @@
+import { usdCeiling } from './pricing/budget.ts'
 import { readFile, mkdtemp, rm } from 'node:fs/promises'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -11,7 +12,7 @@ import type { Ports,Result } from './model.ts'
 export async function main(ports:Ports,raw:unknown):Promise<Result>{
  const input=parseForm(raw)
  if(input.operation==='retry'&&ports.identity&&!input.historyStoreId)throw Error('Select a retry history store')
- const ceiling=input.maxSimulatedUsd===undefined?Number.MAX_SAFE_INTEGER:Math.floor(input.maxSimulatedUsd*1e6)
+ const ceiling=input.maxSimulatedUsd===undefined?Number.MAX_SAFE_INTEGER:usdCeiling(input.maxSimulatedUsd)
  const remainingMicroUsd=Math.min(ceiling,ports.remainingMicroUsd??Number.MAX_SAFE_INTEGER)
  const demo=input.source.kind==='demo'
  const sampleId='grandfork-bundled-sample'
@@ -45,14 +46,14 @@ async function start(){
     const ports=await apifyPorts(Actor,root)
     const manager=Actor.getChargingManager()
     const limit=manager.getMaxTotalChargeUsd()
-    const remainingMicroUsd=Number.isFinite(limit)?Math.min(Number.MAX_SAFE_INTEGER,Math.floor(Math.max(0,limit)*1e6)):undefined
+    const remainingMicroUsd=Number.isFinite(limit)?usdCeiling(Math.max(0,limit)):undefined
     const res=await main({...ports,live:true,remainingMicroUsd},await Actor.getInput())
     for(const warning of ports.warnings)console.warn(warning)
-    console.log(JSON.stringify({status:res.status,resultId:res.resultId,files:res.files,requests:res.requests,replay:res.replay}))
+    console.log(JSON.stringify({status:res.status,resultId:res.resultId,files:res.files,requests:res.requests,replay:res.replay,simulatedMicroUsd:res.microUsd,rebuildMicroUsd:res.rebuildMicroUsd}))
     if(res.replay&&!res.warning){
       await ports.storage.write('runs/'+crypto.randomUUID()+'/summary.json',JSON.stringify({
        status:res.status,resultId:res.resultId,files:res.files,usable:res.audit?.usable,ready:res.audit?.ready,
-       replay:true,requests:0,newRows:0,microUsd:0,notice:'Saved result. Open the original delivery in Console.'}))
+       replay:true,requests:0,newRows:0,microUsd:0,rebuildBytes:0,rebuildMicroUsd:0,billing:'simulation',notice:'Saved result. Open the original delivery in Console.'}))
     }
   }catch(e){
     failed=true
@@ -67,7 +68,7 @@ async function start(){
  if(!file)throw Error('Provide a JSON input file and local output directory')
  const result=await main({...localPorts(root),live:flag!=='--offline'},JSON.parse(await readFile(file,'utf8')))
  console.log(JSON.stringify({status:result.status,resultId:result.resultId,files:result.files,
-   usable:result.audit?.usable,expected:result.audit?.expected,requests:result.requests,simulatedMicroUsd:result.microUsd,
+   usable:result.audit?.usable,expected:result.audit?.expected,requests:result.requests,simulatedMicroUsd:result.microUsd,rebuildMicroUsd:result.rebuildMicroUsd,
    replay:result.replay,warning:result.warning,recovery:result.recovery}))
 }
 if(import.meta.main)await start().catch(e=>{console.error(diagnostic(e));process.exitCode=1})

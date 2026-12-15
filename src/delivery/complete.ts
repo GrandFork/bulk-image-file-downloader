@@ -1,7 +1,8 @@
+import { retainedBytes } from '../pricing/rebuild.ts'
 import { withComparison, load } from '../state/receipts.ts'
 import { recordEvents, type Ledger } from '../pricing/simulator.ts'
 import { reserve } from '../pricing/budget.ts'
-import { integer, price, simulateDelivery, type PriceEvent } from '../pricing/events.ts'
+import { integer, price, rebuildEvent, sameRates, simulateDelivery, type PriceEvent } from '../pricing/events.ts'
 import { packFiles } from './archive.ts'
 import { productKey, score } from '../catalog/score.ts'
 import { writeTables, digest, type Failure } from '../reports/tables.ts'
@@ -47,7 +48,7 @@ export async function complete(input:Input,ports:Ports,resultId:string,assignmen
   const prefix='runs/'+resultId+'/'
   const ledgerKey=cp?cp.prefix+'/ledger.json':''
   const ledger=cp?await load<Ledger>(ports,ledgerKey):undefined
-  const known=confirmed(ledger)
+  const known=ledger&&!sameRates(ledger.rates)?undefined:confirmed(ledger)
   const allowance=integer(ports.remainingMicroUsd??Number.MAX_SAFE_INTEGER)
   const previouslyConfirmed=ledger&&known?price(ledger.batches.flatMap(b=>b.events),ledger.rates):0
   let remaining=Math.max(0,allowance-previouslyConfirmed)
@@ -55,11 +56,11 @@ export async function complete(input:Input,ports:Ports,resultId:string,assignmen
   const seen=new Set<string>()
   let originals=assignments.filter(({evidence:e})=>!seen.has(e.sha256)&&seen.add(e.sha256))
   async function hold(warning:string):Promise<Result>{
-    const result:Result={status:'held',resultId,requests,warning,events:[],microUsd:0,files:0,reused:0,newRows:0,
+    const result:Result={status:'held',resultId,requests,warning,events:[],microUsd:0,rebuildBytes:0,rebuildMicroUsd:0,files:0,reused:0,newRows:0,
       assignments:[],failures:[...failures,...assignments.map(({ref})=>({ref,reason:'pending'}))],
       delivery:{entries:[],parts:[],pending:[...seen]}}
     await ports.storage.write(prefix+'summary.json',JSON.stringify({resultId,status:'held',warning,requests,
-      files:0,pending:result.failures?.filter(f=>f.reason==='pending').length,microUsd:0,billing:'simulation'}))
+      files:0,pending:result.failures?.filter(f=>f.reason==='pending').length,microUsd:0,rebuildBytes:0,rebuildMicroUsd:0,billing:'simulation'}))
     return result
   }
   if(!known||(!ledger&&cp?.progress.eventsDigest&&cp.progress.eventsDigest!==digest([])))
@@ -81,6 +82,16 @@ export async function complete(input:Input,ports:Ports,resultId:string,assignmen
     groups.set(e.sha256,group)
   }
   if(base&&deferred.size)return hold('Insufficient budget for the combined delivery. Verified work remains staged.')
+  // Reserve the whole repair before packing. A resumed repair may have a new
+  // result ID, but its checkpoint owns exactly one confirmed rebuild.
+  const bytes=base&&catalog&&!partial&&(input.operation==='repair'||input.operation==='recover')
+    ?retainedBytes(base.assignments,assignments):0
+  const rebuild=rebuildEvent(resultId,bytes)
+  const priorRebuilds=ledger?.batches.flatMap(b=>b.events).filter(e=>e.kind==='rebuild')??[]
+  if(priorRebuilds.length>1||(priorRebuilds.length&&priorRebuilds[0].quantity!==rebuild?.quantity))
+    return hold('A prior rebuild receipt conflicts with the current delivery.')
+  if(rebuild&&!priorRebuilds.length&&!reserve([rebuild],remaining))
+    return hold('Insufficient budget for all files and the archive rebuild. Verified work remains staged.')
   // Retain known paths by hash. New files use the latest catalog's naming unless explicitly overridden.
   const naming=input.naming??base?.naming
   const oldPaths=new Map(base?.delivery.entries.map(e=>[e.sha256,e.path]))
@@ -102,6 +113,8 @@ export async function complete(input:Input,ports:Ports,resultId:string,assignmen
   }
   const audit=catalog&&score(catalog,assignments,failures,partial)
   const events=partial&&base?[]:[...groups.values()].flat()
+  const chargeRebuild=rebuild&&!partial&&!priorRebuilds.length
+  if(chargeRebuild)events.push(rebuild)
   const unpaid=new Set<string>()
   if(audit&&input.operation==='full'){
     for(const id of audit.verdictIds){
@@ -120,6 +133,7 @@ export async function complete(input:Input,ports:Ports,resultId:string,assignmen
   const result=await withComparison(input,ports,{
     resultId,elapsedMs:ports.started?Math.round(performance.now()-ports.started):undefined,
     attemptedBytes:usage.attemptedBytes,wireBytes:usage.wireBytes,status:partial?'partial':'complete',requests,
+    rebuildBytes:chargeRebuild?bytes:0,rebuildMicroUsd:chargeRebuild?price([rebuild]):0,
     assignments,catalog,audit,delivery,events,microUsd:price(events),failures,files:delivery.entries.length,
     reused:originals.filter(a=>old.has(a.evidence.sha256)).length,newRows:0,
     ...(unpaid.size&&{warning:'Some product decisions are pending due to the budget limit.'})
@@ -136,7 +150,7 @@ export async function complete(input:Input,ports:Ports,resultId:string,assignmen
   const storage={...ports.storage,async write(key:string,data:string|Uint8Array){
     if(key===prefix+'events.json'||key===prefix+'summary.json'){
       final.set(key,data)
-      data=key.endsWith('/events.json')?'[]':JSON.stringify({...JSON.parse(data.toString()),status:'held',microUsd:0})
+      data=key.endsWith('/events.json')?'[]':JSON.stringify({...JSON.parse(data.toString()),status:'held',microUsd:0,rebuildBytes:0,rebuildMicroUsd:0})
     }
     await write(key,data)
   }}

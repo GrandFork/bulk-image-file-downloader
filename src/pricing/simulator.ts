@@ -1,4 +1,4 @@
-import { price, integer, trial, type Rates, type PriceEvent } from './events.ts'
+import { price, integer, trial, sameRates, type Rates, type PriceEvent } from './events.ts'
 import { reserve } from './budget.ts'
 
 type Ack = {counts:readonly number[], remainingMicroUsd?:number, stop?:boolean}
@@ -30,7 +30,12 @@ export function recordEvents(events:readonly PriceEvent[], ports:BillingPorts):P
 
 async function record(events:readonly PriceEvent[], p:BillingPorts):Promise<ChargeEvidence> {
     const allowance=integer(p.remainingMicroUsd)
-    const l:Ledger=await p.read()??{batches:[],remainingMicroUsd:allowance,stop:false,rates:p.rates??trial}
+    const rates=p.rates??trial
+    const l:Ledger=await p.read()??{batches:[],remainingMicroUsd:allowance,stop:false,rates}
+    if (!sameRates(l.rates,rates)) return {
+        confirmed:0,microUsd:0,unresolvedIds:l.batches.flatMap(b=>incomplete(b).map(key)),
+        remainingMicroUsd:Math.min(integer(l.remainingMicroUsd),allowance),stop:true,pending:events.map(key)
+    }
     l.remainingMicroUsd=Math.min(integer(l.remainingMicroUsd),allowance)
     let confirmed=0, microUsd=0
     const pending:string[]=[]
@@ -66,18 +71,33 @@ async function record(events:readonly PriceEvent[], p:BillingPorts):Promise<Char
         if (incomplete(b).length) return evidence()
     }
     if (l.stop) return evidence()
-    const known=new Map(l.batches.flatMap(b=>b.events.map(e=>[key(e),e.quantity] as const)))
+    const recorded=l.batches.flatMap(b=>b.events)
+    const known=new Map(recorded.map(e=>[key(e),e.quantity]))
+    // A repair can resume in a fresh run with a new result ID but the same ledger.
+    let rebuildQuantity=recorded.find(e=>e.kind==='rebuild')?.quantity
     const groups=new Map<string,PriceEvent[]>()
     for (const e of events) {
         if (!integer(e.quantity) || !e.id) throw Error('Invalid event')
+        if (e.kind==='rebuild') {
+            if (rebuildQuantity!==undefined) {
+                if (rebuildQuantity!==e.quantity) throw Error('Event quantity conflict')
+                continue
+            }
+            rebuildQuantity=e.quantity
+        }
         if (known.has(key(e))) {
             if (known.get(key(e))!==e.quantity) throw Error('Event quantity conflict')
             continue
         }
         known.set(key(e),e.quantity)
-        const id=(e.kind==='verdict'?'verdict:':'file:')+e.id
+        const id=e.kind==='block'?'file:'+e.id:key(e)
         if (!groups.has(id)) groups.set(id,[])
         groups.get(id)!.push(e)
+    }
+    // A rebuild and all new files form one delivery even when their event IDs differ.
+    if (rebuildQuantity!==undefined && !reserve([...groups.values()].flat(),l.remainingMicroUsd,l.rates)) {
+        pending.push(...groups.keys())
+        return evidence()
     }
     const batch:Intent={at:p.now?.()??Date.now(),events:[],accepted:[],receipts:[]}
     for (const [id,group] of groups) {

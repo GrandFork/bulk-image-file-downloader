@@ -264,7 +264,7 @@
       "editor": "number",
       "minimum": 0,
       "maximum": 1000000,
-      "description": "Optional cap on modeled delivery events only. It cannot limit platform compute, storage or data transfer."
+      "description": "Optional cap on simulated file, audit and archive rebuild fees. Check the latest catalog summary for the estimated rebuild fee. It cannot limit platform compute, storage or data transfer."
     }
   }
 }
