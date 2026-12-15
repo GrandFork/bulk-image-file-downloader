@@ -2,20 +2,30 @@
   "actorOutputSchemaVersion": 1,
   "title": "Owner results",
   "properties": {
-    "run": {
-      "title": "Run details",
-      "type": "string",
-      "template": "{{links.consoleRunUrl}}"
-    },
-    "storage": {
-      "title": "Files, ZIPs and reports",
-      "type": "string",
-      "template": "https://console.apify.com/storage/key-value-stores/{{run.defaultKeyValueStoreId}}"
-    },
     "manifest": {
       "title": "Manifest",
       "type": "string",
-      "template": "https://console.apify.com/storage/datasets/{{run.defaultDatasetId}}"
+      "template": "{{links.apiDefaultDatasetUrl}}/items"
+    },
+    "storage": {
+      "title": "ZIP parts",
+      "type": "string",
+      "template": "{{links.apiDefaultKeyValueStoreUrl}}/keys?collection=archives"
+    },
+    "originals": {
+      "title": "Original files",
+      "type": "string",
+      "template": "{{links.apiDefaultKeyValueStoreUrl}}/keys?collection=originals"
+    },
+    "run": {
+      "title": "Summary",
+      "type": "string",
+      "template": "{{links.apiDefaultKeyValueStoreUrl}}/keys?collection=summary"
+    },
+    "review": {
+      "title": "Offline review",
+      "type": "string",
+      "template": "{{links.apiDefaultKeyValueStoreUrl}}/keys?collection=review"
     }
   }
 }

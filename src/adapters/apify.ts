@@ -16,7 +16,7 @@ export async function apifyPorts(sdk:Sdk,root:string) {
   const output=id(run.defaultDatasetId)
   const dataset=client.dataset(output)
   async function checkOutput() {
-    const meta=await throttled(()=>dataset.get())
+    const meta=await throttled(()=>dataset.get({signal:stop.signal}))
     cloud.verifyStore(meta,{id:output,run:identity.runId})
     return meta!.itemCount
   }
@@ -62,9 +62,10 @@ export async function apifyPorts(sdk:Sdk,root:string) {
     try {
       await track(async()=>appendVerified(rows,{
         ...await files.intent(resultId),
+        signal:stop.signal,
         count:checkOutput,
         async list(offset,limit) {
-          const page=await throttled(()=>dataset.listItems({offset,limit}))
+          const page=await throttled(()=>dataset.listItems({offset,limit,signal:stop.signal}))
           if(page.offset!==offset) throw Error('Unexpected dataset offset')
           return page.items
         },

@@ -14,14 +14,40 @@ export function id(value:string) {
   return value
 }
 
-class CatalogAccessError extends Error {}
+// Only fixed descriptions and HTTP status numbers reach the run log.
+export class CatalogAccessError extends Error {}
+type Resource='queue'|'registry'
+type Stage='queue lookup'|'registry lookup'|'queue request'|'queue lock'|'claim read'|'claim write'
 
-export async function throttled<T>(fn:()=>Promise<T>):Promise<T> {
+async function checkInheritedAccess(kind:Resource,resourceId:string,signal:AbortSignal) {
+  // Apify lets named resources inherit the account policy. Confirm that the
+  // exact, already owner-checked metadata requires authentication. Never send
+  // credentials, request customer records, follow redirects or edit sharing.
+  const path=kind==='queue'?'request-queues':'key-value-stores'
+  const url='https://api.apify.com/v2/'+path+'/'+id(resourceId)
+  try {
+    const reply=await fetch(url,{redirect:'error',credentials:'omit',
+      signal:AbortSignal.any([signal,AbortSignal.timeout(5000)])})
+    if(reply.status===401 || reply.status===403) {
+      const data=await reply.json() as {error?:{type?:string}}
+      if((reply.status===401&&data?.error?.type==='token-not-provided') ||
+         (reply.status===403&&data?.error?.type==='insufficient-permissions')) return
+    }else await reply.body?.cancel()
+  }catch { signal.throwIfAborted() }
+  throw new CatalogAccessError('Catalog '+kind+' requires confirmed restricted access. Check General access in Apify Console.')
+}
+
+export async function throttled<T>(fn:()=>Promise<T>,stage?:Stage):Promise<T> {
   for(let attempt=0;;attempt++) {
     try {return await fn()}
     catch(e) {
       if(e instanceof LeaseLost || e instanceof CatalogAccessError) throw e
-      if((e as {statusCode?:number})?.statusCode!==429 || attempt>=3) throw Error('Storage request failed')
+      const status=(e as {statusCode?:unknown})?.statusCode
+      if(status!==429 || attempt>=3) {
+        const suffix=typeof status==='number'&&Number.isInteger(status)&&status>=400&&status<=599?' (HTTP '+status+')':''
+        if(stage) throw new CatalogAccessError('Catalog '+stage+' failed'+suffix+'. Check storage access and retry.')
+        throw Error('Storage request failed')
+      }
       await sleep(250*2**attempt)
     }
   }
@@ -44,7 +70,7 @@ function journal(queue:Queue,digest:string,count:number,verify:()=>Promise<void>
   async function read(version:number):Promise<Head|undefined> {
     const uniqueKey=key(version)
     const id=requestId(uniqueKey)
-    const item=await throttled(()=>queue.getRequest(id))
+    const item=await throttled(()=>queue.getRequest(id),'claim read')
     if(!item) return
     const hash=item.url.slice(prefix.length)
     if(item.id!==id || item.uniqueKey!==uniqueKey || !item.handledAt ||
@@ -69,7 +95,7 @@ function journal(queue:Queue,digest:string,count:number,verify:()=>Promise<void>
     const claim=await throttled(async()=>{
       await verify()
       return queue.addRequest({uniqueKey,url:prefix+next.hash,handledAt:new Date()})
-    })
+    },'claim write')
     const winner=await read(next.version)
     if(claim.requestId!==requestId(uniqueKey)||winner?.hash!==next.hash) throw Error('Catalog commit conflict')
     cached=Promise.resolve(winner)
@@ -79,16 +105,35 @@ function journal(queue:Queue,digest:string,count:number,verify:()=>Promise<void>
 
 export function bindCatalog(client:Client,identity:Identity,signal:AbortSignal) {
   const warnings:string[]=[]
-  const binding=new AsyncLocalStorage<{scope:string,registry:string,journal:ReturnType<typeof journal>,verify:()=>Promise<void>}>()
-  function verifyStore(meta:Metadata|undefined, expected:{id?:string,run?:string,name?:string,private?:boolean,source?:boolean}) {
-    if(!meta || meta.userId!==identity.userId || (!expected.source&&meta.actId!==identity.actId) ||
+  const limited=process.env.ACTOR_PERMISSION_LEVEL==='LIMITED_PERMISSIONS'
+  const binding=new AsyncLocalStorage<{scope:string,registry:string,name:string,
+    journal:ReturnType<typeof journal>,verify:()=>Promise<void>}>()
+  function verifyStore(meta:Metadata|undefined, expected:{id?:string,run?:string,source?:boolean,
+      name?:string,kind?:Resource,inherited?:boolean}) {
+    // Named storage often has no originating run. Only the scoped platform
+    // client and the exact name derived below can use this exception.
+    const unattributed=limited && expected.kind && expected.name && !expected.run &&
+      meta?.actId==null && meta?.actRunId==null
+    if(!meta || meta.userId!==identity.userId || (!expected.source&&!unattributed&&meta.actId!==identity.actId) ||
       (expected.id&&meta.id!==expected.id) || (expected.run&&meta.actRunId!==expected.run) ||
-      (expected.name&&meta.name!==expected.name)) throw Error('Storage ownership mismatch')
-    if(expected.private && meta.generalAccess!=='RESTRICTED') throw new CatalogAccessError('Restricted catalog storage required')
-    if(meta.generalAccess!=='RESTRICTED' && !warnings.length) {
+      (expected.name&&meta.name!==expected.name)) {
+      if(expected.kind) throw new CatalogAccessError('Catalog '+expected.kind+' ownership mismatch. Verify the owner, Actor and storage name.')
+      throw Error('Storage ownership mismatch')
+    }
+    if(expected.kind && meta.generalAccess!=='RESTRICTED' &&
+      !(expected.inherited && meta.generalAccess==='FOLLOW_USER_SETTING')) {
+      throw new CatalogAccessError('Catalog '+expected.kind+' requires restricted access. Check General access in Apify Console.')
+    }
+    if(!expected.kind && meta.generalAccess!=='RESTRICTED' && !warnings.length) {
       warnings.push('Storage may be readable by others. Check general access in Apify Console before sharing.')
     }
     return id(meta.id)
+  }
+  async function named(meta:Metadata,kind:Resource,name:string,expectedId?:string) {
+    const inherited=meta.generalAccess==='FOLLOW_USER_SETTING'
+    const resourceId=verifyStore(meta,{kind,name,inherited,id:expectedId})
+    if(inherited) await checkInheritedAccess(kind,resourceId,signal)
+    return resourceId
   }
   async function beforeWrite() {
     signal.throwIfAborted()
@@ -101,12 +146,12 @@ export function bindCatalog(client:Client,identity:Identity,signal:AbortSignal) 
     const digest=createHash('sha256').update(JSON.stringify([identity.userId,identity.actId,scope])).digest('hex')
     const name='gf-'+digest.slice(0,48)
     const queueName=name+'-lock'
-    const queueMeta=await throttled(()=>client.requestQueues().getOrCreate(queueName))
-    const queue=client.requestQueue(verifyStore(queueMeta,{name:queueName,private:true}),{clientKey:randomUUID().replaceAll('-','')})
+    const queueMeta=await throttled(()=>client.requestQueues().getOrCreate(queueName),'queue lookup')
+    const queue=client.requestQueue(await named(queueMeta,'queue',queueName),{clientKey:randomUUID().replaceAll('-','')})
     const request={url:'https://grandfork.invalid/lease',uniqueKey:digest}
-    const {requestId}=await throttled(()=>queue.addRequest(request))
+    const {requestId}=await throttled(()=>queue.addRequest(request),'queue request')
     const lockSecs=90
-    const {items}=await throttled(()=>queue.listAndLockHead({lockSecs,limit:1}))
+    const {items}=await throttled(()=>queue.listAndLockHead({lockSecs,limit:1}),'queue lock')
     const lock=items[0]
     if(!lock || lock.id!==requestId || lock.uniqueKey!==digest || lock.url!==request.url) {
       throw Error('Catalog lease unavailable')
@@ -117,10 +162,17 @@ export function bindCatalog(client:Client,identity:Identity,signal:AbortSignal) 
       release:()=>queue.deleteRequestLock(requestId)
     },async verify=>{
       signal.throwIfAborted()
-      const registry=verifyStore(await throttled(()=>client.keyValueStores().getOrCreate(name)),{name,private:true})
-      return binding.run({scope,registry,verify,journal:journal(queue,digest,queueMeta.handledRequestCount,beforeWrite)},work)
+      const meta=await throttled(()=>client.keyValueStores().getOrCreate(name),'registry lookup')
+      const registry=await named(meta,'registry',name)
+      const checkCommit=async()=>{
+        const current=await throttled(()=>queue.get(),'queue lookup')
+        if(!current) throw new CatalogAccessError('Catalog queue no longer available.')
+        await named(current,'queue',queueName,queueMeta.id)
+        await beforeWrite()
+      }
+      return binding.run({scope,registry,name,verify,journal:journal(queue,digest,queueMeta.handledRequestCount,checkCommit)},work)
     })
   }
-  return {client,identity,warnings,verifyStore,withLease,beforeWrite,current:()=>binding.getStore()}
+  return {client,identity,warnings,verifyStore,named,withLease,beforeWrite,current:()=>binding.getStore()}
 }
 export type Cloud=ReturnType<typeof bindCatalog>

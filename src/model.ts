@@ -105,6 +105,7 @@ export interface Ports {
   readonly transport: { fetch(url: string): Promise<Buffer> }
 }
 export interface Result {
+  readonly naming?:Input['naming']
   readonly comparisonAvailable?:boolean
   readonly comparisonReason?:string
   readonly changes?:readonly import('./history/compare.ts').Change[]

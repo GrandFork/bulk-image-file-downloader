@@ -1,14 +1,20 @@
 import { createHash } from 'node:crypto'
+import timers from 'node:timers/promises'
 import { isDeepStrictEqual } from 'node:util'
 
 interface Intent { digest:string, start:number, end:number }
 interface ExportPort {
+  signal?: AbortSignal
   count(): Promise<number>
   list(offset:number,limit:number): Promise<readonly object[]>
   append(json:string,start:number): Promise<void>
   load(): Promise<Intent|undefined>
   persist(intent:Intent): Promise<void>
 }
+
+// Apify's dataset counters can lag by five seconds. Count and page reads
+// share a single retry budget per intent, with no wait on the normal path.
+const retryDelays=[250,500,1000,1500,2000]
 
 function held():never {
   throw Object.assign(Error('Dataset export held pending reconciliation'),{status:'held'})
@@ -29,23 +35,34 @@ export async function appendVerified(rows:readonly object[], port:ExportPort):Pr
   }
   const digest=hash.digest('hex')
   let cursor=0
-  async function confirm(end:number) {
-    if (await port.count()!==end) held()
-    while(cursor<end) {
-      const limit=Math.min(100,end-cursor)
-      const page=await port.list(cursor,limit)
-      if(!page.length || page.length>limit) held()
-      for(const value of page) {
-        if(!isDeepStrictEqual(value, JSON.parse(JSON.stringify(rows[cursor])))) held()
-        cursor++
+  async function confirm(start:number,end:number) {
+    for(let attempt=0;;attempt++) {
+      port.signal?.throwIfAborted()
+      const count=await port.count()
+      if(!Number.isSafeInteger(count) || count<Math.max(start,cursor) || count>end) held()
+      while(count===end && cursor<end) {
+        port.signal?.throwIfAborted()
+        const limit=Math.min(100,end-cursor)
+        const page=await port.list(cursor,limit)
+        if(!Array.isArray(page) || page.length>limit) held()
+        if(!page.length) break
+        for(const value of page) {
+          if(!isDeepStrictEqual(value, JSON.parse(JSON.stringify(rows[cursor])))) held()
+          cursor++
+        }
       }
+      port.signal?.throwIfAborted()
+      if(cursor===end) return
+      if(attempt===retryDelays.length) held()
+      await timers.setTimeout(retryDelays[attempt],undefined,{signal:port.signal})
     }
   }
   try {
+    port.signal?.throwIfAborted()
     const prior=await port.load()
-    if(prior && (prior.digest!==digest || !Number.isSafeInteger(prior.start) || prior.start<0 ||
+    if(prior!==undefined && (!prior || prior.digest!==digest || !Number.isSafeInteger(prior.start) || prior.start<0 ||
         !Number.isSafeInteger(prior.end) || prior.end<=prior.start || prior.end>rows.length)) held()
-    await confirm(prior?.end??0)
+    await confirm(prior?.start??0,prior?.end??0)
     while(cursor<rows.length) {
       const batch:string[]=[]
       let size=2
@@ -58,12 +75,13 @@ export async function appendVerified(rows:readonly object[], port:ExportPort):Pr
       if(!batch.length) held()
       const end=cursor+batch.length
       await port.persist({digest,start:cursor,end})
+      port.signal?.throwIfAborted()
       try {
         await port.append('['+batch.join(',')+']',cursor)
       } catch {
         // Reconcile the persisted intent against the actual rows below.
       }
-      await confirm(end)
+      await confirm(cursor,end)
     }
   } catch {
     held()

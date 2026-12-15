@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import { parseForm } from './input/form.ts'
 import { run } from './run.ts'
 import { localPorts } from './adapters/local.ts'
+import { CatalogAccessError } from './adapters/apify-state.ts'
 import { apifyPorts } from './adapters/apify.ts'
 import type { Ports,Result } from './model.ts'
 
@@ -20,6 +21,7 @@ export async function main(ports:Ports,raw:unknown):Promise<Result>{
 
 // Return only fixed guidance. Parser, network and storage errors may contain customer data.
 export function diagnostic(e:unknown){
+ if(e instanceof CatalogAccessError)return e.message
  const reason=e instanceof Error?e.message:''
  if((e as {status?:string}|null)?.status==='held')return 'Export held. Reconcile the existing dataset before retrying.'
  if(/master|preset|role definition|catalog rules/i.test(reason))return 'Supply an independent master and valid role rules, or use Standard for direct downloads.'

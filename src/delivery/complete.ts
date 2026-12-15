@@ -81,11 +81,13 @@ export async function complete(input:Input,ports:Ports,resultId:string,assignmen
     groups.set(e.sha256,group)
   }
   if(base&&deferred.size)return hold('Insufficient budget for the combined delivery. Verified work remains staged.')
+  // Retain known paths by hash. New files use the latest catalog's naming unless explicitly overridden.
+  const naming=input.naming??base?.naming
   const oldPaths=new Map(base?.delivery.entries.map(e=>[e.sha256,e.path]))
   const delivery=await packFiles(originals.filter(a=>!deferred.has(a.evidence.sha256)).map(({evidence:e,ref})=>({
     source:ports.storage.path(e.key),sha256:e.sha256,size:e.size,ext:e.key.split('.').at(-1)!,
     rowId:ref.rowId,priorPath:oldPaths.get(e.sha256),...ref.slot})),
-    ports.storage.path('runs/'+resultId),{...input.naming,...input.limits})
+    ports.storage.path('runs/'+resultId),{...naming,...input.limits})
   for(const id of delivery.pending){
     remaining+=price(groups.get(id)??[])
     groups.delete(id)
@@ -153,5 +155,5 @@ export async function complete(input:Input,ports:Ports,resultId:string,assignmen
     await cp.record({eventsDigest:digest(events)})
   }
   for(const [key,data] of final)await write(key,data)
-  return {...result,newRows:rows.length}
+  return {...result,newRows:rows.length,...(catalog&&naming&&{naming})}
 }

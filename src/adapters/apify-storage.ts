@@ -28,7 +28,10 @@ export function storagePorts(cloud:Cloud, local:Ports['storage'], storeId:string
     const kv=cloud.client.keyValueStore(id(store.storeId))
     const meta=await throttled(()=>kv.get())
     if(!meta) throw absent()
-    cloud.verifyStore(meta,{id:store.storeId,run:store.runId,private:store.storeId===cloud.current()?.registry})
+    const catalog=cloud.current()
+    if(catalog && store.storeId===catalog.registry) {
+      await cloud.named(meta,'registry',catalog.name,store.storeId)
+    }else cloud.verifyStore(meta,{id:store.storeId,run:store.runId})
     return kv
   }
   async function inspect(store:Store,key:string,max:number,collect:boolean) {
@@ -79,6 +82,7 @@ export function storagePorts(cloud:Cloud, local:Ports['storage'], storeId:string
     const record=await get(registry,key,1024)
     if(!record) return
     const saved=JSON.parse(record.toString())
+    if(saved.storeId===registry.storeId) throw Error('Storage ownership mismatch')
     return {storeId:id(saved.storeId),runId:id(saved.runId)}
   }
 
