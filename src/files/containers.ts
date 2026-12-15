@@ -9,6 +9,39 @@ function check(condition: unknown, reason = 'corrupt'): asserts condition {
   if (!condition) throw new Error(reason)
 }
 
+const classicXref = /^xref\s+\d+\s+\d+\s+\d{10} \d{5} [nf]/
+const pdfRoot = /\/Root\s+\d+\s+\d+\s+R\b/
+
+function xrefStreamHeader(section: string) {
+  const end = section.indexOf('stream')
+  if (end < 0) return ''
+  const dict = section.slice(0,end)
+  return /^\d+\s+\d+\s+obj\s*<</.test(dict) && /\/Type\s*\/XRef\b/.test(dict) ? dict : ''
+}
+
+// Linearized files point back to a first-page xref. Its /Prev points
+// forward to the main table. Validate both locations without rendering.
+function linearizedRoot(data: Buffer, start: number, head: string) {
+  if (start >= 1024 || !/\/Linearized\s+1(?:\.0+)?\b/.test(head.slice(0,start))) return false
+  const length = /\/L\s+(\d+)\b/.exec(head.slice(0,start))
+  if (!length || Number(length[1]) !== data.length) return false
+  const section = data.toString('latin1',start,start+65_536)
+  let dict = xrefStreamHeader(section)
+  if (classicXref.test(section)) {
+    const trailer = section.indexOf('trailer')
+    if (trailer < 0) return false
+    const end = section.indexOf('>>',trailer)
+    if (end < 0) return false
+    dict = section.slice(trailer,end)
+    if (!/^trailer\s*<</.test(dict)) return false
+  }
+  if (!pdfRoot.test(dict) || !/\/Size\s+\d+/.test(dict)) return false
+  const prev = Number(/\/Prev\s+(\d+)\b/.exec(dict)?.[1])
+  if (!Number.isSafeInteger(prev) || prev <= start || prev >= data.length) return false
+  const main = data.toString('latin1',prev,prev+8192)
+  return classicXref.test(main) || !!xrefStreamHeader(main)
+}
+
 function inspectPdf(data: Buffer): Inspection {
   const head = data.toString('latin1', 0, 1024)
   check(/^%PDF-(?:1\.[0-7]|2\.0)[\r\n]/.test(head))
@@ -20,14 +53,14 @@ function inspectPdf(data: Buffer): Inspection {
   check(start >= 8 && start < data.length)
   const xref = data.toString('latin1', start, start + 8192)
   if (xref.startsWith('xref')) {
-    check(/^xref\s+\d+\s+\d+\s+\d{10} \d{5} [nf]/.test(xref))
+    check(classicXref.test(xref))
     check(/trailer\s*<</.test(tail) && /\/Size\s+\d+/.test(tail))
     const object = data.indexOf(' obj'), close = data.indexOf('endobj')
     check(object > 0 && close > object && close < start)
   } else {
     check(/^\d+\s+\d+\s+obj\s*<</.test(xref) && /\/Type\s*\/XRef\b/.test(xref) && tail.includes('endstream'))
   }
-  check(/\/Root\s+\d+\s+\d+\s+R\b/.test(tail) || /\/Prev\s+\d+/.test(tail))
+  check(pdfRoot.test(tail) || /\/Prev\s+\d+/.test(tail) || linearizedRoot(data,start,head))
   return pdf
 }
 
