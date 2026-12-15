@@ -1,0 +1,6 @@
+supplier,sku,variant,role,position,url
+North,A101,,main,1,https://catalog.example/a-main.jpg
+North,A101,,gallery,1,https://catalog.example/a-side.jpg
+North,A101,,manual,1,https://catalog.example/a.pdf
+North,B202,,main,1,https://catalog.example/b-main.jpg
+North,B202,,gallery,1,https://catalog.example/b-side.jpg

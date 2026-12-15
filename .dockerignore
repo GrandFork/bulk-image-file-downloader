@@ -1,0 +1,14 @@
+**
+!Dockerfile
+!.dockerignore
+!package.json
+!package-lock.json
+!tsconfig.json
+!tsconfig.build.json
+!src/**/*.ts
+!examples/demo.json
+!examples/master.csv
+!examples/feed.csv
+!examples/files/*.jpg
+!examples/files/*.pdf
+!npm-seed/_cacache/content-v2/sha512/*/*/*

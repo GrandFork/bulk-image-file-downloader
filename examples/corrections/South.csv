@@ -1,0 +1,4 @@
+"slotId","supplier","sku","variant","role","position","reason","replacementUrl"
+"7fa0da63841bc026adf0e563420c3d68","South","C303","","main","1","missing","https://catalog.example/c-main.jpg"
+"d66a914fede329a21a16bb7b9d9f16a2","South","C303","","gallery","1","missing","https://catalog.example/c-side.jpg"
+"8469f8c79d2a58d3bfd3bd8fd09f038d","South","C303","","manual","1","missing","https://catalog.example/c.pdf"

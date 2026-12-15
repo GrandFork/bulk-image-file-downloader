@@ -1,0 +1,30 @@
+{
+  "name": "grandfork-bulk-downloader",
+  "version": "1.0.0",
+  "description": "Bulk Image & File Downloader — ZIP, SKU & Catalog Audit",
+  "private": true,
+  "license": "UNLICENSED",
+  "type": "module",
+  "engines": {
+    "node": ">=24 <25"
+  },
+  "scripts": {
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "build": "tsc -p tsconfig.build.json",
+    "start": "node dist/main.js"
+  },
+  "dependencies": {
+    "apify": "4.0.0",
+    "csv-parse": "6.2.1",
+    "ipaddr.js": "2.5.0",
+    "sharp": "0.34.5",
+    "yauzl": "3.4.0",
+    "yazl": "3.3.1"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.5",
+    "@types/yauzl": "3.4.0",
+    "@types/yazl": "3.3.1",
+    "typescript": "5.9.3"
+  }
+}

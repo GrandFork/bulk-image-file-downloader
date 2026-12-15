@@ -1,0 +1,34 @@
+{
+  "actorKeyValueStoreSchemaVersion": 1,
+  "title": "Owner delivery",
+  "collections": {
+    "originals": {
+      "title": "Original files",
+      "keyPrefix": "file-"
+    },
+    "archives": {
+      "title": "ZIP parts",
+      "keyPrefix": "part-"
+    },
+    "summary": {
+      "title": "Summary",
+      "key": "summary.json"
+    },
+    "history": {
+      "title": "Catalog history",
+      "key": "history.json"
+    },
+    "downloads": {
+      "title": "Delivery index",
+      "key": "downloads.json"
+    },
+    "manifest": {
+      "title": "Manifest",
+      "key": "manifest.csv"
+    },
+    "review": {
+      "title": "Offline review",
+      "key": "review.html"
+    }
+  }
+}

@@ -1,0 +1,7 @@
+{
+  "mode": "catalog",
+  "operation": "recover",
+  "catalogId": "example-catalog",
+  "sourceSnapshotId": "replace-with-catalog-result-id",
+  "historyStoreId": "replace-with-run-storage-id"
+}

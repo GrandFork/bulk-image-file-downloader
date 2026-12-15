@@ -1,0 +1,10 @@
+{
+  "compilerOptions": {
+    "module": "NodeNext", "moduleResolution": "NodeNext", "target": "ES2024",
+    "strict": true, "types": ["node"], "skipLibCheck": true,
+    "rewriteRelativeImportExtensions": true, "verbatimModuleSyntax": true,
+    "erasableSyntaxOnly": true, "noEmitOnError": true,
+    "forceConsistentCasingInFileNames": true
+  },
+  "include": ["src/**/*.ts","test/**/*.ts","scripts/**/*.ts"]
+}

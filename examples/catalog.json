@@ -1,0 +1,71 @@
+{
+  "mode": "catalog",
+  "operation": "full",
+  "catalogId": "example-catalog",
+  "scope": "all-products",
+  "ruleVersion": "1",
+  "preset": "photosManual",
+  "masterRows": [
+    {
+      "supplier": "North",
+      "sku": "A101",
+      "variant": ""
+    },
+    {
+      "supplier": "North",
+      "sku": "B202",
+      "variant": ""
+    },
+    {
+      "supplier": "South",
+      "sku": "C303",
+      "variant": ""
+    }
+  ],
+  "rows": [
+    {
+      "supplier": "North",
+      "sku": "A101",
+      "mainPhoto": "https://catalog.example/a-main.jpg",
+      "images": [
+        {
+          "url": "https://catalog.example/a-side.jpg"
+        }
+      ],
+      "documents": [
+        {
+          "url": "https://catalog.example/a.pdf"
+        }
+      ]
+    },
+    {
+      "supplier": "North",
+      "sku": "B202",
+      "mainPhoto": "https://catalog.example/b-main.jpg",
+      "images": [
+        {
+          "url": "https://catalog.example/b-side.jpg"
+        }
+      ],
+      "documents": []
+    }
+  ],
+  "fields": [
+    {
+      "path": "mainPhoto",
+      "role": "main"
+    },
+    {
+      "path": "images[].url",
+      "role": "gallery"
+    },
+    {
+      "path": "documents[].url",
+      "role": "manual"
+    }
+  ],
+  "naming": {
+    "folders": true,
+    "template": "{sku}_{role}_{position}"
+  }
+}

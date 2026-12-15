@@ -1,0 +1,260 @@
+{
+  "title": "Bulk Image & File Downloader",
+  "schemaVersion": 1,
+  "additionalProperties": false,
+  "type": "object",
+  "description": "Try the bundled example or turn it off and supply one feed. Use only public file links without credentials.",
+  "properties": {
+    "mode": {
+      "title": "Mode",
+      "type": "string",
+      "description": "Standard downloads files. Catalog checks coverage against an independent master.",
+      "editor": "select",
+      "enum": [
+        "standard",
+        "catalog"
+      ],
+      "enumTitles": [
+        "Standard",
+        "Catalog"
+      ],
+      "default": "standard"
+    },
+    "urls": {
+      "title": "File URLs",
+      "type": "string",
+      "description": "Paste one public HTTP or HTTPS URL per line. Use a single source per run. For Catalog use structured rows.",
+      "editor": "textarea"
+    },
+    "csv": {
+      "title": "Feed CSV",
+      "type": "string",
+      "description": "Paste a header row and records. Keep the entire input under 8.9 MB. Select a dataset for larger feeds.",
+      "editor": "textarea"
+    },
+    "rows": {
+      "title": "Feed rows",
+      "type": "array",
+      "description": "JSON array of objects with a url field or custom URL paths.",
+      "editor": "json"
+    },
+    "datasetId": {
+      "title": "Feed dataset",
+      "type": "string",
+      "description": "Read up to 1,000 submitted file references from this dataset.",
+      "editor": "resourcePicker",
+      "resourceType": "dataset",
+      "resourcePermissions": [
+        "READ"
+      ]
+    },
+    "fields": {
+      "title": "URL fields",
+      "type": "array",
+      "description": "Map paths, for example [{\"path\":\"photos[]\",\"role\":\"gallery\"}]. Leave blank to use url.",
+      "editor": "json"
+    },
+    "demo": {
+      "title": "Try five bundled files",
+      "type": "boolean",
+      "description": "Use the offline example only. Turn this off before entering your own data.",
+      "editor": "checkbox",
+      "prefill": true
+    },
+    "mapping": {
+      "title": "Feed mapping",
+      "type": "object",
+      "description": "Map id, supplier, sku, variant, category, role and position to column names or dotted paths. Use a role column or per-field roles.",
+      "editor": "json",
+      "sectionCaption": "Column mapping"
+    },
+    "defaultSupplier": {
+      "title": "Default supplier",
+      "type": "string",
+      "description": "Use for rows without a supplier.",
+      "editor": "textfield"
+    },
+    "naming": {
+      "title": "File naming",
+      "type": "object",
+      "description": "Set folders (boolean) and template (string).",
+      "editor": "json",
+      "sectionCaption": "File naming"
+    },
+    "limits": {
+      "title": "Resource limits",
+      "type": "object",
+      "description": "Lower the defaults using integer values. Byte maxima are maxFileBytes 25000000, maxTransferBytes 500000000, maxOutputBytes 500000000 and maxPartBytes 100000000. Other maxima are concurrency 8, perHost 2, maxRedirects 5, retries 2, connectTimeoutMs 10000, timeoutMs 60000 and deadlineMs 600000.",
+      "editor": "json",
+      "sectionCaption": "Resource limits"
+    },
+    "masterCsv": {
+      "title": "Master CSV",
+      "type": "string",
+      "description": "Provide one independent master for a full Catalog run. Include at most 5,000 product rows.",
+      "editor": "textarea",
+      "sectionCaption": "Catalog master"
+    },
+    "masterRows": {
+      "title": "Master rows",
+      "type": "array",
+      "description": "JSON array of independent product records.",
+      "editor": "json"
+    },
+    "masterDatasetId": {
+      "title": "Master dataset",
+      "type": "string",
+      "description": "Read the independent catalog from a selected dataset.",
+      "editor": "resourcePicker",
+      "resourceType": "dataset",
+      "resourcePermissions": [
+        "READ"
+      ]
+    },
+    "masterMapping": {
+      "title": "Master mapping",
+      "type": "object",
+      "description": "Map supplier, sku, variant and category to master fields.",
+      "editor": "json"
+    },
+    "preset": {
+      "title": "Required files",
+      "type": "string",
+      "description": "Choose a preset or supply custom rules. Photos must be distinct. Document presets require PDF.",
+      "editor": "select",
+      "enum": [
+        "main",
+        "gallery",
+        "manual",
+        "specSheet",
+        "warranty",
+        "photos",
+        "photosManual",
+        "complete"
+      ],
+      "enumTitles": [
+        "Main photo",
+        "Gallery photo",
+        "Manual",
+        "Spec sheet",
+        "Warranty",
+        "Main and gallery",
+        "Main, gallery and manual",
+        "All five roles"
+      ],
+      "sectionCaption": "Catalog rules"
+    },
+    "rules": {
+      "title": "Custom requirements",
+      "type": "array",
+      "description": "One object per role. Example [{\"role\":\"main\",\"required\":1,\"optional\":0,\"types\":[\"image/jpeg\"],\"minWidth\":600,\"minHeight\":600,\"distinctGroup\":\"photos\"}]. Use MIME types.",
+      "editor": "json"
+    },
+    "categoryRules": {
+      "title": "Category overrides",
+      "type": "object",
+      "description": "Map each category to an array of complete rules replacing individual roles.",
+      "editor": "json"
+    },
+    "ruleVersion": {
+      "title": "Rule version",
+      "type": "string",
+      "description": "Version of the catalog requirements for comparison.",
+      "editor": "textfield"
+    },
+    "operation": {
+      "title": "Operation",
+      "type": "string",
+      "description": "Choose full for a fresh delivery. Prior operations need the original snapshot ID.",
+      "editor": "select",
+      "enum": [
+        "full",
+        "retry",
+        "repair",
+        "recover"
+      ],
+      "default": "full",
+      "sectionCaption": "History and repeat runs"
+    },
+    "catalogId": {
+      "title": "Catalog ID",
+      "type": "string",
+      "description": "Stable identifier for this catalog.",
+      "editor": "textfield"
+    },
+    "scope": {
+      "title": "Scope",
+      "type": "string",
+      "description": "Identify the set of products being compared.",
+      "editor": "textfield"
+    },
+    "sourceSnapshotId": {
+      "title": "Source snapshot ID",
+      "type": "string",
+      "description": "Copy from the prior delivery.",
+      "editor": "textfield"
+    },
+    "historyStoreId": {
+      "title": "History store",
+      "type": "string",
+      "description": "Select the store containing history.json. Required for retry.",
+      "editor": "resourcePicker",
+      "resourceType": "keyValueStore",
+      "resourcePermissions": [
+        "READ"
+      ]
+    },
+    "inlineHistory": {
+      "title": "Saved history",
+      "type": "object",
+      "description": "Paste a verified history object instead of selecting a store.",
+      "editor": "json"
+    },
+    "repairId": {
+      "title": "Repair ID",
+      "type": "string",
+      "description": "Reuse this ID only when replaying the same correction.",
+      "editor": "textfield",
+      "sectionCaption": "Repair and recovery"
+    },
+    "correctionSupplier": {
+      "title": "Correction supplier",
+      "type": "string",
+      "description": "Identify the supplier whose correction sheet is being returned.",
+      "editor": "textfield"
+    },
+    "refresh": {
+      "title": "Refresh positions",
+      "type": "array",
+      "description": "Specify the exact position IDs to refresh.",
+      "editor": "stringList"
+    },
+    "recoveryApproval": {
+      "title": "Recovery approval",
+      "type": "string",
+      "description": "Supply the approval for the selected recovery scope.",
+      "editor": "textfield"
+    },
+    "source": {
+      "title": "Structured feed",
+      "type": "object",
+      "description": "Use a csv, json or urls source object instead of the flat feed fields. Always use the picker for datasets.",
+      "editor": "json",
+      "sectionCaption": "Structured API inputs"
+    },
+    "master": {
+      "title": "Structured master",
+      "type": "object",
+      "description": "Use a csv or json source object instead of the flat master fields.",
+      "editor": "json"
+    },
+    "maxSimulatedUsd": {
+      "title": "Simulated cost ceiling in USD",
+      "type": "number",
+      "editor": "number",
+      "minimum": 0,
+      "maximum": 1000000,
+      "description": "Optional cap on modeled delivery events only. It cannot limit platform compute, storage or data transfer."
+    }
+  }
+}

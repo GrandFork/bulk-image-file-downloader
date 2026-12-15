@@ -1,0 +1,18 @@
+{
+  "actorOutputSchemaVersion": 1,
+  "title": "Owner results",
+  "properties": {
+    "run": {
+      "title": "Run details",
+      "template": "{{links.consoleRunUrl}}"
+    },
+    "storage": {
+      "title": "Files, ZIPs and reports",
+      "template": "https://console.apify.com/storage/key-value-stores/{{run.defaultKeyValueStoreId}}"
+    },
+    "manifest": {
+      "title": "Manifest",
+      "template": "https://console.apify.com/storage/datasets/{{run.defaultDatasetId}}"
+    }
+  }
+}

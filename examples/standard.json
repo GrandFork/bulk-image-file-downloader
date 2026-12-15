@@ -1,0 +1,5 @@
+{
+  "mode": "standard",
+  "operation": "full",
+  "urls": "https://catalog.example/a-main.jpg\nhttps://catalog.example/a-side.jpg\nhttps://catalog.example/a.pdf\nhttps://catalog.example/b-main.jpg\nhttps://catalog.example/b-side.jpg"
+}

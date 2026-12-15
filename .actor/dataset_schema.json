@@ -1,0 +1,96 @@
+{
+  "actorSpecification": 1,
+  "fields": {
+    "type": "object",
+    "properties": {
+      "rowId": {},
+      "slotId": {},
+      "inputRow": {},
+      "fieldPath": {},
+      "arrayIndex": {},
+      "userId": {},
+      "supplier": {},
+      "sku": {},
+      "variant": {},
+      "role": {},
+      "position": {},
+      "status": {},
+      "reason": {},
+      "type": {},
+      "bytes": {},
+      "width": {},
+      "height": {},
+      "sha256": {},
+      "duplicateOf": {},
+      "part": {},
+      "path": {}
+    }
+  },
+  "views": {
+    "overview": {
+      "title": "Manifest",
+      "transformation": {
+        "fields": [
+          "rowId",
+          "status",
+          "reason",
+          "type",
+          "bytes",
+          "part",
+          "path"
+        ]
+      },
+      "display": {
+        "component": "table"
+      }
+    },
+    "catalog": {
+      "title": "Catalog positions",
+      "transformation": {
+        "fields": [
+          "supplier",
+          "sku",
+          "variant",
+          "role",
+          "position",
+          "status",
+          "reason",
+          "rowId"
+        ]
+      },
+      "display": {
+        "component": "table"
+      }
+    },
+    "evidence": {
+      "title": "All evidence",
+      "transformation": {
+        "fields": [
+          "rowId",
+          "inputRow",
+          "fieldPath",
+          "arrayIndex",
+          "userId",
+          "supplier",
+          "sku",
+          "variant",
+          "role",
+          "position",
+          "status",
+          "reason",
+          "type",
+          "bytes",
+          "width",
+          "height",
+          "sha256",
+          "duplicateOf",
+          "part",
+          "path"
+        ]
+      },
+      "display": {
+        "component": "table"
+      }
+    }
+  }
+}

@@ -1,0 +1,43 @@
+{
+  "mode": "catalog",
+  "operation": "repair",
+  "sourceSnapshotId": "use-the-source-snapshot-id",
+  "repairId": "R1",
+  "source": {
+    "kind": "json",
+    "rows": [
+      {
+        "supplier": "North",
+        "sku": "B202",
+        "variant": "",
+        "role": "manual",
+        "position": 1,
+        "url": "https://catalog.example/b.pdf"
+      },
+      {
+        "supplier": "South",
+        "sku": "C303",
+        "variant": "",
+        "role": "main",
+        "position": 1,
+        "url": "https://catalog.example/c-main.jpg"
+      },
+      {
+        "supplier": "South",
+        "sku": "C303",
+        "variant": "",
+        "role": "gallery",
+        "position": 1,
+        "url": "https://catalog.example/c-side.jpg"
+      },
+      {
+        "supplier": "South",
+        "sku": "C303",
+        "variant": "",
+        "role": "manual",
+        "position": 1,
+        "url": "https://catalog.example/c.pdf"
+      }
+    ]
+  }
+}

@@ -1,0 +1,6 @@
+{
+  "mode": "standard",
+  "operation": "retry",
+  "sourceSnapshotId": "replace-with-standard-result-id",
+  "historyStoreId": "replace-with-run-storage-id"
+}
