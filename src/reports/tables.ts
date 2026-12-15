@@ -103,7 +103,9 @@ export async function writeTables(result:Result,ports:Ports,failures:Failure[]=[
   await write('files.json',JSON.stringify({entries,parts:delivery.parts,retention:'Files depend on the retention policy of the source run. Save a private copy before expiry.'}))
   await write('errors.csv',table(rows.filter(r=>r.reason),['rowId','reason','inputRow','fieldPath']))
   await write('enriched.json',JSON.stringify(input&&ports.originalRows?enriched(input,ports.originalRows,rows):rows.filter(r=>r.inputRow).map(r=>({...r,path:r.path??''}))))
-  const retry=catalog?{mode:'catalog',operation:'repair',catalogId:input?.catalogId,
+  const catalogStoreIds=catalog&&result.status==='complete'?
+    await ports.catalogStores?.(entries.map(entry=>entry.generation)):undefined
+  const retry=catalog?{catalogStoreIds,mode:'catalog',operation:'repair',catalogId:input?.catalogId,
     sourceSnapshotId:result.resultId,repairId:'repair-'+result.resultId,
     rows:(a?.issues??[]).map(slot=>({...identity(slot),url:''}))}:
     {mode:'standard',sourceSnapshotId:result.resultId,operation:'retry',rows:failures.filter(f=>f.reason!=='previously_delivered').map(f=>({...f.ref,reason:f.reason}))}

@@ -44,7 +44,7 @@ function preset(name:unknown) {
 }
 
 const texts = ['sourceSnapshotId','catalogId','repairId','ruleVersion','scope','recoveryApproval','correctionSupplier']
-const flat = ['urls','csv','rows','datasetId','masterCsv','masterRows','masterDatasetId','fields','demo','preset']
+const flat = ['urls','csv','rows','datasetId','masterCsv','masterRows','masterDatasetId','fields','demo','preset','catalogStoreIds']
 export const formKeys = [...flat,...texts,'mode','operation','source','master','mapping','masterMapping',
   'maxSimulatedUsd','defaultSupplier','rules','categoryRules','naming','limits','refresh','historyStoreId','inlineHistory']
 
@@ -82,8 +82,15 @@ export function parseForm(raw:unknown): Input {
   const {mode='standard',operation='full',demo=false,naming,limits,refresh,inlineHistory,historyStoreId} = raw
   if(mode!=='standard' && mode!=='catalog') throw Error('Unknown mode')
   if(typeof demo!=='boolean') throw Error('Invalid demo selection')
+  // The picker grants the run read access. Only verified catalog locators
+  // select the records, so grants never change a repair or resume fingerprint.
+  if('catalogStoreIds' in raw) {
+    const ids=raw.catalogStoreIds
+    if(mode!=='catalog'||!Array.isArray(ids)||new Set(ids).size!==ids.length||
+      ids.some(v=>typeof v!=='string'||!/^[-a-zA-Z0-9_]{1,80}$/.test(v)))throw Error('Invalid catalog store selection')
+  }
   if(demo) {
-    only(raw,['mode','operation','demo'])
+    only(raw,['mode','operation','demo','catalogStoreIds'])
     if(operation!=='full') throw Error('Demo requires full operation')
     return {mode,operation,source:{kind:'demo'}}
   }

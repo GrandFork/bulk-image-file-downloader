@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto'
 import { createReadStream } from 'node:fs'
 import { readFile } from 'node:fs/promises'
 import type { Ports } from '../model.ts'
-import { type Cloud, id, throttled } from './apify-state.ts'
+import { type Cloud, CatalogAccessError, checkInheritedAccess, id, throttled } from './apify-state.ts'
 
 type Store={storeId:string,runId?:string}
 type Part={name:string,size:number,sha256:string}
@@ -24,9 +24,11 @@ function runRecord(path:string) {
 
 export function storagePorts(cloud:Cloud, local:Ports['storage'], storeId:string) {
   const current:Store={storeId,runId:cloud.identity.runId}
+  const locations=new Map<string,string>()
+  const prior=(store:Store)=>store.storeId!==storeId && store.storeId!==cloud.current()?.registry
   async function open(store:Store) {
     const kv=cloud.client.keyValueStore(id(store.storeId))
-    const meta=await throttled(()=>kv.get())
+    const meta=await throttled(()=>kv.get(),prior(store)?'prior store lookup':undefined)
     if(!meta) throw absent()
     const catalog=cloud.current()
     if(catalog && store.storeId===catalog.registry) {
@@ -36,7 +38,7 @@ export function storagePorts(cloud:Cloud, local:Ports['storage'], storeId:string
   }
   async function inspect(store:Store,key:string,max:number,collect:boolean) {
     const kv=await open(store)
-    const record=await throttled(()=>kv.getRecord(key,{stream:true}))
+    const record=await throttled(()=>kv.getRecord(key,{stream:true}),prior(store)?'prior record read':undefined)
     if(!record) return
     const chunks:Buffer[]=[]
     const digest=createHash('sha256')
@@ -54,10 +56,13 @@ export function storagePorts(cloud:Cloud, local:Ports['storage'], storeId:string
   }
   // The SDK is configured with retries disabled. Only a confirmed throttle
   // may reopen a stream, and even then first check for an accepted PUT.
-  async function upload(store:Store,key:string,size:number,digest:string,body:()=>Buffer|ReturnType<typeof createReadStream>) {
+  async function upload(store:Store,key:string,size:number,digest:string,body:()=>Buffer|ReturnType<typeof createReadStream>,privateRetry=false) {
     await throttled(async()=>{
       const kv=await open(store)
       await cloud.beforeWrite()
+      if(privateRetry && !(await restrictedOutput())){
+        throw new CatalogAccessError('The owner’s retry request requires restricted output storage.')
+      }
       const value=body()
       let failure:unknown
       try {
@@ -76,7 +81,8 @@ export function storagePorts(cloud:Cloud, local:Ports['storage'], storeId:string
   async function put(store:Store,key:string,bytes:string|Uint8Array) {
     const value=Buffer.isBuffer(bytes)?bytes:Buffer.from(bytes)
     if(value.length>50_000_000) throw Error('Record exceeds limit')
-    await upload(store,key,value.length,sha(value),()=>value)
+    const privateRetry=key==='retry.json'&&Array.isArray(JSON.parse(value.toString()).catalogStoreIds)
+    await upload(store,key,value.length,sha(value),()=>value,privateRetry)
   }
   async function mapStore(registry:Store,key:string) {
     const record=await get(registry,key,1024)
@@ -106,6 +112,7 @@ export function storagePorts(cloud:Cloud, local:Ports['storage'], storeId:string
       const priorMarker=await get(existing,'RUN-BINDING',1024)
       if(!priorMarker) throw absent()
       if(priorMarker.toString()!==label) throw Error('Prior result scope mismatch')
+      locations.set(result,existing.storeId)
       return existing
     }
     const marker=await get(current,'RUN-BINDING',1024)
@@ -235,7 +242,27 @@ export function storagePorts(cloud:Cloud, local:Ports['storage'], storeId:string
     if(!bytes) throw absent()
     return bytes
   }
-  return {storage,flushParts,readHistory,check:()=>open(current),
+  async function restrictedOutput(){
+    const meta=await throttled(()=>cloud.client.keyValueStore(storeId).get())
+    cloud.verifyStore(meta,{id:storeId,run:cloud.identity.runId})
+    if(meta?.generalAccess==='FOLLOW_USER_SETTING'){
+      try {await checkInheritedAccess('registry',storeId,cloud.signal);return true}
+      catch {cloud.signal.throwIfAborted();return false}
+    }
+    return meta?.generalAccess==='RESTRICTED'
+  }
+  // Keep account-specific store references in the restricted owner's retry
+  // request only. A user-supplied picker value never becomes a locator.
+  async function catalogStores(generations:readonly string[]) {
+    if(!binding||!cloud.current()||!(await restrictedOutput()))return
+    const ids=new Set([storeId])
+    for(const generation of generations){
+      const source=locations.get(generation)
+      if(source)ids.add(source)
+    }
+    return [...ids]
+  }
+  return {storage,flushParts,readHistory,catalogStores,check:()=>open(current),
     intent:async(result:string)=>{
       const store=await locate(result,true)
       return {

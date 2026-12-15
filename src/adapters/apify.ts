@@ -82,7 +82,7 @@ export async function apifyPorts(sdk:Sdk,root:string) {
     }
   }
   return {...local,identity,sources,publish,signal:stop.signal,warnings:cloud.warnings,
-    withLease:cloud.withLease,readHistory:files.readHistory,
+    withLease:cloud.withLease,readHistory:files.readHistory,catalogStores:files.catalogStores,
     storage:{...files.storage,write:(key:string,bytes:Uint8Array|string)=>track(()=>files.storage.write(key,bytes))},
     flushParts:(...args:Parameters<typeof files.flushParts>)=>track(()=>files.flushParts(...args))}
 }

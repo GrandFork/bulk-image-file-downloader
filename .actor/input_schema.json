@@ -194,6 +194,16 @@
       "description": "Copy from the prior delivery.",
       "editor": "textfield"
     },
+    "catalogStoreIds": {
+      "title": "Catalog stores",
+      "type": "array",
+      "description": "Select prior run key-value stores for read-only access. For replay include the saved repair and its source deliveries. For comparison include the previous full and latest corrected runs.",
+      "editor": "resourcePicker",
+      "resourceType": "keyValueStore",
+      "resourcePermissions": [
+        "READ"
+      ]
+    },
     "historyStoreId": {
       "title": "History store",
       "type": "string",

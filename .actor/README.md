@@ -27,7 +27,7 @@ A101 has both photos and a PDF. B202 needs a manual. South never submitted C303,
 
 1. Choose **Standard** and **full**. Supply exactly one source. Paste one link per line in **File URLs**, paste a CSV with headers, enter an array of JSON objects or select your **Feed dataset**.
 2. Tables use `url` by default. For nested data, set **URL fields** to `[{"path":"images[].url"},{"path":"documents[].url"}]`. One array expansion is allowed per path. Map a source identifier through `mapping.id` if you want your own row key in the manifest.
-3. Start the run. Open **Files, ZIPs and reports** to find the summary and ZIP parts. Open **Manifest** to trace each request to its file or read the reason it failed.
+3. Start the run. Under **Output**, select **Summary** or **ZIP parts**. Open **Manifest** to trace each request to its file or read the reason it failed.
 
 The same settings work as JSON input. Replace the reserved sample addresses with your own public file links.
 
@@ -121,16 +121,18 @@ For a Catalog API repair, fill the blank `url` values in `retry.json` for the po
 
 **Standard retry.** Keep your first ZIP. Use `retry.json` to identify unresolved rows, choose `retry` with the prior `sourceSnapshotId` and select its **History store**. A retry delivers newly successful files separately, retaining original row references.
 
+**Catalog stores on Apify.** For a repair, select the original run’s key-value store and any later stores containing retained files in **Catalog stores**. Apify grants read-only access for this run. The owner’s `retry.json` includes the relevant `catalogStoreIds` when the Actor can confirm restricted access to that output. Keep this file private. If the list is absent, select those stores in Console. You can find each store under the original run’s Storage tab.
+
 **Catalog repair.**
 
 1. Save the original `resultId` from the summary. Give each supplier only its matching correction CSV. The Actor sends nothing automatically.
 2. Ask the supplier to edit **only** `replacementUrl`. Keep headers and position IDs intact. A blank replacement leaves that issue open. Import identifier columns as text in spreadsheet software.
 3. Select `repair` with the same `catalogId`, the original result ID as `sourceSnapshotId` and a new `repairId`. Enter the supplier name in **Correction supplier** and paste that sheet into **Feed CSV**. Use a distinct repair ID for each return. For JSON corrections supply the supplier, SKU, variant, role, one-based position and replacement URL in `url`.
-4. Check the new summary and download the rebuilt package. Unchanged, available files can be reused. A failed replacement can leave the last valid file usable while the issue stays open. Missing patch rows never delete older files.
+4. Check the new summary and download the rebuilt package. New files inherit the previous folder and naming settings. For an older snapshot without naming settings, supply them on the first repair. Unchanged, available files can be reused. A failed replacement can leave the last valid file usable while the issue stays open. Missing patch rows never delete older files.
 
-An identical completed repair with the same ID returns the saved outcome. Changed edits need a new ID. To recheck unchanged URLs, use a new repair ID and specify their position IDs from the `slotId` column of the owner manifest in `refresh`. If a return is stale, use the latest correction sheet. A new full audit checks submitted URLs again, including URLs whose content may have changed.
+To replay a completed repair, resubmit the same repair ID and edits. Include the completed repair’s own store as well as its source stores in **Catalog stores**. The Actor verifies the saved outcome without downloading the files again. Changed edits need a new ID. To recheck unchanged URLs, use a new repair ID and specify their position IDs from the `slotId` column of the owner manifest in `refresh`. If a return is stale, use the latest correction sheet. A new full audit checks submitted URLs again, including URLs whose content may have changed.
 
-**Compare deliveries.** Open `comparison.csv` after a compatible full audit. The rows can show new and removed products, changed files, persistent gaps, new gaps and resolved issues. Filter the `basis` column by `previous_full` for supplier performance or `corrected` for regressions since repairs. A position can appear under both, so use the summary for totals. For example, a manual missing from both full feeds can also be a regression if it was fixed between them. A changed scope, changed rules or incomplete evidence can prevent comparisons.
+**Compare deliveries.** Select the prior full audit’s store and the latest corrected store, if any, in **Catalog stores**. Open `comparison.csv` after a compatible full audit. The rows can show new and removed products, changed files, persistent gaps, new gaps and resolved issues. Filter the `basis` column by `previous_full` for supplier performance or `corrected` for regressions since repairs. A position can appear under both, so use the summary for totals. For example, a manual missing from both full feeds can also be a regression if it was fixed between them. A changed scope, changed rules or incomplete evidence can prevent comparisons.
 
 ## Supported files and limits
 

@@ -17,9 +17,9 @@ export function id(value:string) {
 // Only fixed descriptions and HTTP status numbers reach the run log.
 export class CatalogAccessError extends Error {}
 type Resource='queue'|'registry'
-type Stage='queue lookup'|'registry lookup'|'queue request'|'queue lock'|'claim read'|'claim write'
+type Stage='prior store lookup'|'prior record read'|'queue lookup'|'registry lookup'|'queue request'|'queue lock'|'claim read'|'claim write'
 
-async function checkInheritedAccess(kind:Resource,resourceId:string,signal:AbortSignal) {
+export async function checkInheritedAccess(kind:Resource,resourceId:string,signal:AbortSignal) {
   // Apify lets named resources inherit the account policy. Confirm that the
   // exact, already owner-checked metadata requires authentication. Never send
   // credentials, request customer records, follow redirects or edit sharing.
@@ -45,6 +45,9 @@ export async function throttled<T>(fn:()=>Promise<T>,stage?:Stage):Promise<T> {
       const status=(e as {statusCode?:unknown})?.statusCode
       if(status!==429 || attempt>=3) {
         const suffix=typeof status==='number'&&Number.isInteger(status)&&status>=400&&status<=599?' (HTTP '+status+')':''
+        if(stage?.startsWith('prior ') && (status===401||status===403)){
+          throw new CatalogAccessError('Prior delivery access denied'+suffix+'. For Catalog, select all required prior runs under Catalog stores. For Standard retry, select the History store.')
+        }
         if(stage) throw new CatalogAccessError('Catalog '+stage+' failed'+suffix+'. Check storage access and retry.')
         throw Error('Storage request failed')
       }
@@ -173,6 +176,6 @@ export function bindCatalog(client:Client,identity:Identity,signal:AbortSignal) 
       return binding.run({scope,registry,name,verify,journal:journal(queue,digest,queueMeta.handledRequestCount,checkCommit)},work)
     })
   }
-  return {client,identity,warnings,verifyStore,named,withLease,beforeWrite,current:()=>binding.getStore()}
+  return {client,identity,signal,warnings,verifyStore,named,withLease,beforeWrite,current:()=>binding.getStore()}
 }
 export type Cloud=ReturnType<typeof bindCatalog>

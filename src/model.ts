@@ -90,6 +90,7 @@ export interface Ports {
   readonly originalRows?:readonly Row[]
   readonly checkpoint?:import('./state/journal.ts').Checkpoint
   readonly identity?:{userId:string,actId:string,runId?:string}
+  readonly catalogStores?:(generations:readonly string[])=>Promise<string[]|undefined>
   readonly readHistory?:(id:string)=>Promise<Buffer>
   readonly withLease?:<T>(scope:string,work:()=>Promise<T>)=>Promise<T>
   readonly flushParts?:(id:string,parts:readonly {name:string,size:number,sha256:string}[])=>Promise<void>
