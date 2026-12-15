@@ -85,6 +85,8 @@ export interface Audit extends Coverage {
   readonly issues: readonly Slot[]
 }
 export interface Ports {
+  readonly beforePayment?:()=>Promise<void>
+  readonly billing?:import('./pricing/apify.ts').ApifyBilling
   readonly remainingMicroUsd?:number
   readonly started?:number
   readonly originalRows?:readonly Row[]

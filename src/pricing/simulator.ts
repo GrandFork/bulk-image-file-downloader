@@ -2,8 +2,8 @@ import { price, integer, trial, sameRates, type Rates, type PriceEvent } from '.
 import { reserve } from './budget.ts'
 
 type Ack = {counts:readonly number[], remainingMicroUsd?:number, stop?:boolean}
-type Intent = {at:number,events:PriceEvent[],accepted:number[],receipts:Ack[]}
-export type Ledger = {batches:Intent[],remainingMicroUsd:number,stop:boolean,rates:Rates}
+type Intent = {at:number,runId?:string,events:PriceEvent[],accepted:number[],receipts:Ack[]}
+export type Ledger = {mode?:'pay-per-event'|'simulation',batches:Intent[],remainingMicroUsd:number,stop:boolean,rates:Rates}
 export type BillingPorts = {
     read():Promise<Ledger|undefined>
     write(ledger:Ledger):Promise<void>
@@ -11,6 +11,8 @@ export type BillingPorts = {
     remainingMicroUsd:number
     now?:()=>number
     rates?:Rates
+    runId?:string
+    settle?:(events:readonly PriceEvent[],progress:(counts:readonly number[])=>Promise<void>)=>Promise<Ack>
     simulate?:(events:readonly PriceEvent[])=>Promise<Ack>
     reconcile?:(intent:Readonly<Intent>)=>Promise<Ack|undefined>
 }
@@ -31,8 +33,9 @@ export function recordEvents(events:readonly PriceEvent[], ports:BillingPorts):P
 async function record(events:readonly PriceEvent[], p:BillingPorts):Promise<ChargeEvidence> {
     const allowance=integer(p.remainingMicroUsd)
     const rates=p.rates??trial
-    const l:Ledger=await p.read()??{batches:[],remainingMicroUsd:allowance,stop:false,rates}
-    if (!sameRates(l.rates,rates)) return {
+    const mode=p.settle?'pay-per-event':'simulation'
+    const l:Ledger=await p.read()??{batches:[],remainingMicroUsd:allowance,stop:false,rates,mode}
+    if ((l.mode??'simulation')!==mode || !sameRates(l.rates,rates)) return {
         confirmed:0,microUsd:0,unresolvedIds:l.batches.flatMap(b=>incomplete(b).map(key)),
         remainingMicroUsd:Math.min(integer(l.remainingMicroUsd),allowance),stop:true,pending:events.map(key)
     }
@@ -99,7 +102,7 @@ async function record(events:readonly PriceEvent[], p:BillingPorts):Promise<Char
         pending.push(...groups.keys())
         return evidence()
     }
-    const batch:Intent={at:p.now?.()??Date.now(),events:[],accepted:[],receipts:[]}
+    const batch:Intent={runId:p.runId,at:p.now?.()??Date.now(),events:[],accepted:[],receipts:[]}
     for (const [id,group] of groups) {
         if (group.some(e=>e.kind==='block')&&!group.some(e=>e.kind==='file')) throw Error('Missing base event')
         if (!reserve(group,l.remainingMicroUsd,l.rates)) { pending.push(id); continue }
@@ -112,7 +115,9 @@ async function record(events:readonly PriceEvent[], p:BillingPorts):Promise<Char
     await p.write(l)
     let ack:Ack
     try {
-        ack=p.simulate ? await p.simulate(structuredClone(batch.events)) : {counts:batch.events.map(e=>e.quantity)}
+        const submitted=structuredClone(batch.events)
+        if (p.settle) ack=await p.settle(submitted,counts=>acknowledge(batch,{counts:[...counts]}))
+        else ack=p.simulate ? await p.simulate(submitted) : {counts:batch.events.map(e=>e.quantity)}
     } catch { return evidence() }
     await acknowledge(batch,ack)
     return evidence()

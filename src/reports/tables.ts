@@ -116,7 +116,7 @@ export async function writeTables(result:Result,ports:Ports,failures:Failure[]=[
     provisional:(a as {provisional?:boolean})?.provisional??result.status!=='complete',originalBytes,archiveBytes,duplicateReferences:assignments.length-distinct.size,
     failed:failures.filter(f=>f.reason!=='pending'&&f.reason!=='previously_delivered').length,pending:failures.filter(f=>f.reason==='pending').length,newRows:rows.length,successfulReferences:assignments.length,usable:a?.usable??null,expected:a?.expected??null,
     coverage:a?.expected?a.usable/a.expected:null,ready:a?.ready??null,products:a?.products.length??null,issues:a?.issues.length??null,
-    parts:delivery.parts,corrections,billing:'simulation'}
+    parts:delivery.parts,corrections,billing:ports.billing?.mode??'simulation'}
   await write('events.json',JSON.stringify(events,null,2))
   await write('review.html',renderReview(summary,rows,thumbnails))
   await write('summary.json',JSON.stringify({...summary,reportBytesBeforeSummary:reportBytes},null,2))

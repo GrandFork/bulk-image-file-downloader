@@ -1,56 +1,99 @@
-# Bulk Image & File Downloader — ZIP, SKU & Catalog Audit
+[![GrandFork · Bulk Image & File Downloader. Save original files in ZIPs and check every SKU against your product catalog.](docs/assets/downloader.png)](.actor/README.md)
 
-**GrandFork** · Apify Actor · TypeScript · Node.js 24
+<p align="center">
+  <a href="https://raw.githubusercontent.com/GrandFork/bulk-image-file-downloader/main/docs/assets/catalog-sample.zip"><img width="220" src="docs/assets/sample-button.png" alt="Download the sample ZIP"></a>
+</p>
 
-Download original files in bulk, organize them by SKU and check each supplier’s delivery against your product catalog. When a supplier sends corrections, reuse the verified originals and rebuild the complete package.
+<p align="center">
+  <a href=".actor/README.md"><strong>Apify guide</strong></a>
+  &nbsp;·&nbsp; <a href="examples/catalog.json">Sample input</a>
+  &nbsp;·&nbsp; <a href="#pricing">Pricing</a>
+</p>
 
-[Actor guide](.actor/README.md) · [Input schema](.actor/input_schema.json) · [Output schema](.actor/output_schema.json) · [Sample data](examples/) · [Rights](LICENSE)
+## All five links worked. Which four files are missing?
 
-## Five working links. Four missing files.
+Your store requires a main photo, a gallery photo and a manual for every SKU. The bundled demo downloads all five files in the [supplier feed](examples/feed.csv). Compare the delivery with the [three products on the master list](examples/master.csv) and **only one is ready to list**.
 
-A supplier sends five links and every download succeeds. The catalog calls for three products, each with a main image, a gallery image and a manual. The [product list](examples/master.csv) reveals what the [supplier feed](examples/feed.csv) leaves out.
+[![A101 has two photos and a manual. B202 lacks a manual. South omitted C303 entirely. Five of nine required files are present.](docs/assets/catalog-coverage.png)](https://raw.githubusercontent.com/GrandFork/bulk-image-file-downloader/main/docs/assets/catalog-sample.zip)
 
-| Supplier | SKU | Main image | Gallery image | Manual | Ready |
-|---|---|---|---|---|---|
-| North | A101 | ✓ | ✓ | ✓ | Yes |
-| North | B202 | ✓ | ✓ | Missing | No |
-| South | C303 | Missing | Missing | Missing | No |
+**Explore the sample offline.** Extract the [sample ZIP](https://raw.githubusercontent.com/GrandFork/bulk-image-file-downloader/main/docs/assets/catalog-sample.zip) and open `review.html`. Search for SKU `B202` to see its missing manual. Choose **Clear filters**, then select **South**. The audit flags three missing files for a product that never appeared in the feed.
 
-**Catalog coverage is 5 of 9.** North needs to provide one manual. South needs to supply all three files for an omitted product. The Actor prepares a separate correction sheet for each supplier. You choose when to share it.
+| Supplier | Coverage | Ask for | Example return |
+| --- | ---: | --- | --- |
+| North | **5/6** | B202 manual | [One correction](examples/corrections/North.csv) |
+| South | **0/3** | C303 main photo, gallery photo and manual | [Three corrections](examples/corrections/South.csv) |
 
-The [four corrections](examples/repair.csv) bring the delivery to **9 of 9**. Five files carry forward, four are downloaded and all three SKUs are ready. Replaying the same completed correction returns the saved result.
+## Pick a starting point
 
-## Choose a workflow
+Use **Standard** for a ZIP of original files. Choose **Catalog** to check whether each product has everything you need, organize files by SKU and track fixes across deliveries.
 
-| Workflow | Input | Result |
-|---|---|---|
-| [Standard](examples/standard.json) | Public file links, CSV, JSON or an Apify dataset | Original files, ZIP parts, manifest and retry input |
-| [Catalog](examples/catalog.json) | An independent product list, supplier feed and rules by file role | SKU readiness, supplier scorecards, missing positions and a filterable report |
-| [Compare](.actor/README.md#read-your-results) | A compatible earlier snapshot and a new complete delivery | Added or removed products, changed files, new gaps and resolved issues |
-| [Repair](examples/repair.json) | A prior snapshot ID and corrected positions | A combined package of verified originals and accepted replacements |
-| [Recover](examples/history.json) | Catalog ID, prior result and history store | An estimate of the work needed to retrieve expired files |
+| Your task | Input | Open first |
+| --- | --- | --- |
+| [Download a list](.actor/README.md#download-a-list) | Direct links, CSV, JSON or an Apify dataset | `part-0001.zip` and `manifest.csv` |
+| [Audit a catalog](.actor/README.md#check-a-catalog) | Supplier feed, independent master and file requirements | `products.csv` and `suppliers.csv` |
+| [Repair a delivery](.actor/README.md#repair-a-catalog) | Previous result and the corrected positions | Rebuilt ZIP parts and `summary.json` |
+| [Compare supplier deliveries](.actor/README.md#compare-deliveries) | A new full audit and compatible earlier results | `comparison.csv` |
+| [Recover expired files](.actor/README.md#recover-expired-files) | Saved catalog history and result ID | `recovery.json` before approving retrieval |
 
-### What stays traceable
+### Try the bundled catalog
 
-- Each submitted reference has a manifest row, even when two links resolve to the same bytes.
-- SHA-256 identifies exact duplicates. Identical photo files cannot fill positions that require distinct images.
-- ZIP parts include a manifest. The full CSV records the file path, ZIP part, verification result and reason for a problem.
-- The [North](examples/corrections/North.csv) and [South](examples/corrections/South.csv) examples show the supplier-specific format. The Actor does not send messages.
+Paste this into the Actor’s JSON input. The bundled data needs no supplier account. The hosted Catalog sample costs **$0.013** at the [event rates](#pricing) below. You can also inspect the sample ZIP above without running the Actor.
 
-## Simulated pricing
+```json
+{
+  "mode": "catalog",
+  "operation": "full",
+  "demo": true
+}
+```
 
-| What you receive | Price |
+Open **Output → Manifest → Catalog positions**. A101 has all three files. C303 has three missing positions, even though its supplier submitted no links. Use **All evidence** for the source row, field path, checksum and ZIP location of each accepted file.
+
+### Use your own dataset
+
+Turn off **Try five bundled files**. If your scraper stores photos in `images[].url` and a PDF in `manualUrl`, replace the dataset ID below and run in Standard mode.
+
+```json
+{
+  "mode": "standard",
+  "demo": false,
+  "datasetId": "YOUR_DATASET_ID",
+  "fields": [
+    {"path": "images[].url"},
+    {"path": "manualUrl"}
+  ]
+}
+```
+
+Repeated links share a request within a batch, apart from redirects and retries. Different links with identical content share one file in the ZIP. The manifest preserves each reference. To see the distinction in the code, follow [field mapping](src/input/mapping.ts), [file verification](src/files/inspect.ts) and [ZIP verification](src/delivery/verify.ts).
+
+[Input schema](.actor/input_schema.json) · [Output schema](.actor/output_schema.json) · [Dataset views](.actor/dataset_schema.json) · [Catalog example](examples/catalog.json)
+
+## From four corrections to a complete ZIP
+
+Give each supplier its own correction sheet. The Actor prepares the files and you choose how to share them. Ask suppliers to fill only `replacementUrl`. To combine returns into one repair, fill the matching `url` fields in the original `retry.json` and submit that request once.
+
+![The repaired catalog keeps five verified files, adds four new ones and brings all three products to nine of nine required positions.](docs/assets/catalog-repair.png)
+
+**What if the manual disappears again?** After the next full audit, filter `comparison.csv` by SKU `B202`. A manual missing from both original supplier feeds is a `persistent` gap. If you restored it between feeds, it also appears as a `regression` against the corrected catalog.
+
+[See the four edits](examples/repair.csv) · [Repair request](examples/repair.json) · [Replay and storage access](.actor/README.md#repair-a-catalog)
+
+## Pricing
+
+| Event | Rate |
 | --- | --- |
-| New, distinct original | $0.002 for each started 2 MB per file |
-| Full catalog audit | $0.001 per eligible product with a final assessment |
-| Changed repair or recovery ZIP | $0.01 for each started 10 MB of retained originals, rounded once across all parts |
+| Unique file | $0.002 for the first 2 MB of a new, distinct original |
+| Additional 2 MB | $0.002 for each additional started 2 MB of that file |
+| Product assessment | $0.001 per eligible product in a full audit |
+| Archive rebuild | $0.01 per started 10 MB of existing originals retained in a changed repair or recovery |
 
-There is no start or initial archive fee. The catalog summary shows the maximum rebuild fee for the next repair. Fixing the four sample gaps costs $0.008 for new files plus $0.010 for the rebuild. Replaying the same completed repair is free. See [how the estimates work](.actor/README.md#simulated-pricing).
+A single repair of the four sample gaps costs **$0.018**. Four small new files cost $0.008 and the retained files cost $0.010 to rebuild. All ZIP parts share one rebuild calculation. The initial ZIP, duplicate files and an identical completed repair replay add no Actor fees.
 
-## Source and use
+Check the [estimate and billing guide](.actor/README.md#pricing) before a large repair. The JSON examples under [examples](examples/) use reserved `catalog.example` addresses and placeholder IDs. Replace them before a live request.
 
-The [Actor guide](.actor/README.md) explains input mapping, file types, limits, retries and recovery. The sample files use synthetic data. Use only public files you have permission to download. Keep real inputs, reports, storage links and account credentials out of GitHub.
+---
 
-This repository contains the source for GrandFork’s private Apify Actor. Commercial event charges are simulated in this version. Apify platform usage may still incur costs.
+Maintained by [GrandFork](https://github.com/GrandFork) · [Proprietary source, all rights reserved](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.md)
 
-© 2026 GrandFork. All rights reserved. This software is proprietary. See the [proprietary notice](LICENSE) and [third-party notices](THIRD_PARTY_NOTICES.md).
+Use only public files you have permission to download. Keep real feeds, credentials, reports and private storage links out of public issues.

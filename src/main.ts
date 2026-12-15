@@ -1,3 +1,4 @@
+import { apifyBilling } from './pricing/apify.ts'
 import { usdCeiling } from './pricing/budget.ts'
 import { readFile, mkdtemp, rm } from 'node:fs/promises'
 import { join } from 'node:path'
@@ -30,6 +31,7 @@ export function diagnostic(e:unknown){
  if(/repair_id_conflict|conflicting_corrections/i.test(reason))return 'Resolve conflicting edits and use a new repair ID for changed input.'
  if(/stale|lineage|correction|refresh/i.test(reason))return 'Use the latest supplier sheet and check the source snapshot ID and refresh positions.'
  if(/recovery|proof|history|snapshot/i.test(reason))return 'Verify the source snapshot and history access. Review any recovery estimate before retrieval.'
+ if(/pricing configuration/i.test(reason))return 'Pricing configuration mismatch. Check the four event names and rates before running.'
  if(/lease|catalog commit/i.test(reason))return 'Catalog update in progress or interrupted. Verify the latest saved result before retrying.'
  if(/limit|budget|exceeds/i.test(reason))return 'Check limits and split oversized batches into separate catalogs.'
  if(/storage|access/i.test(reason))return 'Verify restricted storage access, owner identity and file availability.'
@@ -44,16 +46,17 @@ async function start(){
   let failed=false
   try{
     const ports=await apifyPorts(Actor,root)
-    const manager=Actor.getChargingManager()
-    const limit=manager.getMaxTotalChargeUsd()
-    const remainingMicroUsd=Number.isFinite(limit)?usdCeiling(Math.max(0,limit)):undefined
-    const res=await main({...ports,live:true,remainingMicroUsd},await Actor.getInput())
+    const billing=apifyBilling(Actor,ports.signal)
+    const res=await main({...ports,live:true,billing},await Actor.getInput())
+    const mode=billing?.mode??'simulation'
+    const accepted=billing?Object.fromEntries(['file','block','verdict','rebuild'].map(kind=>
+      [kind,Actor.getChargingManager().getChargedEventCount(kind)])):undefined
     for(const warning of ports.warnings)console.warn(warning)
-    console.log(JSON.stringify({status:res.status,resultId:res.resultId,files:res.files,requests:res.requests,replay:res.replay,simulatedMicroUsd:res.microUsd,rebuildMicroUsd:res.rebuildMicroUsd}))
+    console.log(JSON.stringify({status:res.status,resultId:res.resultId,files:res.files,requests:res.requests,replay:res.replay,billing:mode,accepted,microUsd:res.microUsd,rebuildMicroUsd:res.rebuildMicroUsd}))
     if(res.replay&&!res.warning){
       await ports.storage.write('runs/'+crypto.randomUUID()+'/summary.json',JSON.stringify({
        status:res.status,resultId:res.resultId,files:res.files,usable:res.audit?.usable,ready:res.audit?.ready,
-       replay:true,requests:0,newRows:0,microUsd:0,rebuildBytes:0,rebuildMicroUsd:0,billing:'simulation',notice:'Saved result. Open the original delivery in Console.'}))
+       replay:true,requests:0,newRows:0,microUsd:0,rebuildBytes:0,rebuildMicroUsd:0,billing:mode,notice:'Saved result. Open the original delivery in Console.'}))
     }
   }catch(e){
     failed=true

@@ -259,12 +259,12 @@
       "editor": "json"
     },
     "maxSimulatedUsd": {
-      "title": "Simulated cost ceiling in USD",
+      "title": "Actor fee ceiling in USD",
       "type": "number",
       "editor": "number",
       "minimum": 0,
       "maximum": 1000000,
-      "description": "Optional cap on simulated file, audit and archive rebuild fees. Check the latest catalog summary for the estimated rebuild fee. It cannot limit platform compute, storage or data transfer."
+      "description": "Optional cap on file, audit and archive rebuild fees. The lower of this and your Apify run limit applies. Check the latest catalog summary for the estimated rebuild fee. It cannot limit platform compute, storage or data transfer."
     }
   }
 }

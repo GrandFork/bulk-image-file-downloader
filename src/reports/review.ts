@@ -185,7 +185,7 @@ export function renderReview(summary:Record<string,unknown>, entries:readonly ob
       ['Duplicates',count(rows.filter(r=>r.status==='duplicate').length)],['Rejected or pending',count(rows.filter(r=>['rejected','pending'].includes(r.status)).length)]]
   const maxFee=(summary.nextRepairEstimate as {maxMicroUsd?:number}|undefined)?.maxMicroUsd
   const estimateLine=typeof maxFee==='number'&&Number.isSafeInteger(maxFee)&&maxFee>=0
-    ?'<p>Estimated archive rebuild for the next repair · up to $'+(maxFee/1e6).toFixed(3)+' (simulated). New files are priced separately.</p>':''
+    ?'<p>Estimated archive rebuild for the next repair · up to $'+(maxFee/1e6).toFixed(3)+(summary.billing==='pay-per-event'?'':' (simulated)')+'. New files are priced separately.</p>':''
   const parts = Array.isArray(summary.parts) ? summary.parts.map(p=>p?.name).filter(name=>typeof name==='string' && /^part-[0-9]+\.zip$/.test(name)) : []
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8">

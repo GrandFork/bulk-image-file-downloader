@@ -48,23 +48,42 @@ export async function complete(input:Input,ports:Ports,resultId:string,assignmen
   const prefix='runs/'+resultId+'/'
   const ledgerKey=cp?cp.prefix+'/ledger.json':''
   const ledger=cp?await load<Ledger>(ports,ledgerKey):undefined
-  const known=ledger&&!sameRates(ledger.rates)?undefined:confirmed(ledger)
+  const billing=ports.billing?.mode??'simulation'
+  const known=ledger&&(!sameRates(ledger.rates)||(ledger.mode??'simulation')!==billing)?undefined:confirmed(ledger)
   const allowance=integer(ports.remainingMicroUsd??Number.MAX_SAFE_INTEGER)
   const previouslyConfirmed=ledger&&known?price(ledger.batches.flatMap(b=>b.events),ledger.rates):0
-  let remaining=Math.max(0,allowance-previouslyConfirmed)
+  // Count confirmations from this run even if its SDK state is behind the ledger.
+  // A new owner run inherits the delivery, but never the prior run's charge total.
+  const runId=ports.identity?.runId
+  const prior=runId&&ports.billing&&ledger?.mode===billing&&sameRates(ledger.rates)
+    ?ledger.batches.filter(b=>b.runId===runId).flatMap(b=>b.events.flatMap((event,i)=>
+        b.accepted[i]?[{...event,quantity:b.accepted[i]}]:[])):[]
+  const priorFee=price(prior.filter(e=>e.kind==='rebuild'))
+  // The run cap accounts for receipts already known to the SDK. The
+  // optional input ceiling is cumulative for the entire resumed operation.
+  let remaining=Math.min(Math.max(0,allowance-previouslyConfirmed),
+    integer(ports.billing?.remainingMicroUsd??Number.MAX_SAFE_INTEGER),
+    Math.max(0,integer(ports.billing?.maxMicroUsd??Number.MAX_SAFE_INTEGER)-price(prior)))
+  const reservedLimit=remaining
   if(ledger&&known)ledger.remainingMicroUsd=remaining
   const seen=new Set<string>()
   let originals=assignments.filter(({evidence:e})=>!seen.has(e.sha256)&&seen.add(e.sha256))
-  async function hold(warning:string):Promise<Result>{
-    const result:Result={status:'held',resultId,requests,warning,events:[],microUsd:0,rebuildBytes:0,rebuildMicroUsd:0,files:0,reused:0,newRows:0,
+  async function hold(warning:string,unresolved=false,newReceipts:PriceEvent[]=[]):Promise<Result>{
+    const receipts=[...prior,...newReceipts]
+    const amount=price(receipts)
+    const fee=price(receipts.filter(e=>e.kind==='rebuild'))
+    const result:Result={status:'held',resultId,requests,warning,events:receipts,microUsd:amount,rebuildBytes:0,rebuildMicroUsd:fee,files:0,reused:0,newRows:0,
       assignments:[],failures:[...failures,...assignments.map(({ref})=>({ref,reason:'pending'}))],
       delivery:{entries:[],parts:[],pending:[...seen]}}
+    if(receipts.length)await ports.storage.write(prefix+'events.json',JSON.stringify(receipts))
     await ports.storage.write(prefix+'summary.json',JSON.stringify({resultId,status:'held',warning,requests,
-      files:0,pending:result.failures?.filter(f=>f.reason==='pending').length,microUsd:0,rebuildBytes:0,rebuildMicroUsd:0,billing:'simulation'}))
+      ...(unresolved&&{billingUnresolved:true}),
+      files:0,pending:result.failures?.filter(f=>f.reason==='pending').length,microUsd:amount,rebuildBytes:0,rebuildMicroUsd:fee,billing}))
     return result
   }
+  if(ports.billing&&!cp)throw Error('Missing billing checkpoint')
   if(!known||(!ledger&&cp?.progress.eventsDigest&&cp.progress.eventsDigest!==digest([])))
-    return hold('A prior simulation is unresolved. Reconcile the original receipt before resuming.')
+    return hold('A prior receipt is unresolved or priced differently. Reconcile the original run before resuming.',true)
 
   // Reserve in reference order, with every started size block in the same group.
   const old=new Set(base?.assignments.map(a=>a.evidence.sha256))
@@ -130,11 +149,12 @@ export async function complete(input:Input,ports:Ports,resultId:string,assignmen
     return hold('Insufficient budget. No delivery or verdict was committed.')
   await cp?.record({parts:delivery.parts})
   await ports.flushParts?.(resultId,delivery.parts)
+  const reported=[...prior,...events]
   const result=await withComparison(input,ports,{
     resultId,elapsedMs:ports.started?Math.round(performance.now()-ports.started):undefined,
     attemptedBytes:usage.attemptedBytes,wireBytes:usage.wireBytes,status:partial?'partial':'complete',requests,
-    rebuildBytes:chargeRebuild?bytes:0,rebuildMicroUsd:chargeRebuild?price([rebuild]):0,
-    assignments,catalog,audit,delivery,events,microUsd:price(events),failures,files:delivery.entries.length,
+    rebuildBytes:chargeRebuild||priorFee?bytes:0,rebuildMicroUsd:chargeRebuild?price([rebuild]):priorFee,
+    assignments,catalog,audit,delivery,events:reported,microUsd:price(reported),failures,files:delivery.entries.length,
     reused:originals.filter(a=>old.has(a.evidence.sha256)).length,newRows:0,
     ...(unpaid.size&&{warning:'Some product decisions are pending due to the budget limit.'})
   },base)
@@ -145,12 +165,12 @@ export async function complete(input:Input,ports:Ports,resultId:string,assignmen
     if(!ports.identity?.runId&&!(await ports.storage.read(key)).equals(Buffer.from(data)))
       throw Error('Unverified delivery output')
   }
-  // Stage the zero-amount status until reports, indexed parts and append-only rows all verify.
+  // Stage only previously confirmed receipts until reports, indexed parts and append-only rows all verify.
   const final=new Map<string,string|Uint8Array>()
   const storage={...ports.storage,async write(key:string,data:string|Uint8Array){
     if(key===prefix+'events.json'||key===prefix+'summary.json'){
       final.set(key,data)
-      data=key.endsWith('/events.json')?'[]':JSON.stringify({...JSON.parse(data.toString()),status:'held',microUsd:0,rebuildBytes:0,rebuildMicroUsd:0})
+      data=key.endsWith('/events.json')?JSON.stringify(prior):JSON.stringify({...JSON.parse(data.toString()),status:'held',microUsd:price(prior),rebuildBytes:priorFee?bytes:0,rebuildMicroUsd:priorFee})
     }
     await write(key,data)
   }}
@@ -160,13 +180,24 @@ export async function complete(input:Input,ports:Ports,resultId:string,assignmen
   else await write(prefix+'dataset.json',JSON.stringify(rows))
   ports.signal?.throwIfAborted()
   if(cp&&events.length){
+    const priorBatches=ledger?.batches.length??0
+    let latest:Ledger|undefined
+    const submit=ports.billing?.charge.bind(ports.billing,cp.prefix)
     const outcome=await recordEvents(events,{
-      read:async()=>ledger,write:data=>write(ledgerKey,JSON.stringify(data)),
-      remainingMicroUsd:allowance,verified:true
+      read:async()=>ledger,
+      write:async data=>{await write(ledgerKey,JSON.stringify(data)); latest=data},
+      remainingMicroUsd:reservedLimit,verified:true,runId:ports.identity?.runId,
+      settle:submit?async(batch,progress)=>{
+        await ports.beforePayment?.()
+        return submit(batch,progress)
+      }:undefined
     })
-    if(outcome.stop||outcome.microUsd!==result.microUsd)
-      return hold('Simulation confirmation is incomplete. Reconcile the saved events before resuming.')
-    await cp.record({eventsDigest:digest(events)})
+    if(outcome.stop||outcome.microUsd!==price(events)){
+      const receipts=latest?.batches.slice(priorBatches).flatMap(batch=>
+        batch.events.flatMap((event,i)=>batch.accepted[i]?[{...event,quantity:batch.accepted[i]}]:[]))
+      return hold('Payment confirmation is incomplete. Review confirmed amounts and reconcile this run before retrying.',true,receipts)
+    }
+    await cp.record({eventsDigest:digest(reported)})
   }
   for(const [key,data] of final)await write(key,data)
   return {...result,newRows:rows.length,...(catalog&&naming&&{naming})}

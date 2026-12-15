@@ -12,7 +12,7 @@ import {readCorrections} from '../reports/corrections.ts'
 import {positions,productKey,slotKey} from '../catalog/rules.ts'
 import {fetchClaims} from '../files/fetch.ts'
 import {complete} from '../delivery/complete.ts'
-import {head,lookupReceipt,saveSnapshot,prior,runKey} from '../state/receipts.ts'
+import {catalogKey,head,load,lookupReceipt,saveSnapshot,prior,runKey} from '../state/receipts.ts'
 import {estimateRecovery,validateApproval,type Recovery,type RecoveryIndex} from './recover.ts'
 
 function changes(input:Input,source:Result) {
@@ -63,7 +63,7 @@ async function held(p:Ports,idx:RecoveryIndex,recovery?:Recovery,warning='Prior 
  const resultId=randomUUID()
  const r:Result={resultId,warning,recovery,replay,status:'held',files:0,requests:0,newRows:0,microUsd:0,rebuildBytes:0,rebuildMicroUsd:0,reused:0,events:[],
    assignments:[],delivery:{entries:[],parts:[],pending:[]}}
- const summary={...r,billing:'simulation',sourceSnapshotId:idx.resultId,savedFiles:idx.files,savedUsable:idx.usable,savedReady:idx.ready}
+ const summary={...r,billing:p.billing?.mode??'simulation',sourceSnapshotId:idx.resultId,savedFiles:idx.files,savedUsable:idx.usable,savedReady:idx.ready}
  await p.storage.write(runKey(resultId)+'/summary.json',JSON.stringify(summary))
  await p.storage.write(runKey(resultId)+'/recovery.json',JSON.stringify(summary))
  return r
@@ -133,10 +133,27 @@ export async function applyPatch(input:Input,p:Ports):Promise<Result>{
  // Recovery approval binds the precise missing set and quote to its checkpoint.
  const cp=await resume(input,p,digest(recover?[base.resultId,refs,estimate.digest]:[base.resultId,refs]))
  p={...p,checkpoint:cp}
+ // The catalog head can advance between a charge and the final repair receipt.
+ // Under the catalog lease, bind a paid repair ID to exactly one checkpoint
+ // in the restricted registry. Earlier run stores remain read-only.
+ const billing=p.billing
+ if(billing&&!recover){
+   const key=catalogKey(input)+'/payment-'+digest(input.repairId)+'.json'
+   const checkpoint=await load<string>(p,key)
+   if(checkpoint!==undefined&&checkpoint!==cp.prefix)
+     return held(p,h.index,undefined,'A prior payment used another checkpoint. Reconcile the original repair before continuing.')
+   const storage=p.storage
+   p={...p,async beforePayment(){
+     // A verified resume needs no new charges. Never replace a missing
+     // or incomplete ledger with a second payment for this repair.
+     if(checkpoint!==undefined)throw Error('Existing repair payment')
+     await storage.write(key,JSON.stringify(cp.prefix))
+   }}
+ }
  const id=cp.resultId
  const available=base.assignments.filter(a=>!missing.has(a.evidence.sha256))
  const quote=rebuildEstimate(refs.length?existingSize(available):0)
- await p.storage.write(runKey(id)+'/repair-estimate.json',JSON.stringify({...quote,billing:'simulation'}))
+ await p.storage.write(runKey(id)+'/repair-estimate.json',JSON.stringify({...quote,billing:p.billing?.mode??'simulation'}))
  if(p.live)console.log(JSON.stringify({estimatedRebuildMaxMicroUsd:quote.maxMicroUsd}))
  const fetched=await fetchClaims(refs.map(ref=>({ref})),p,id,input.limits,base.catalog,retained,cp,available)
  const failures=(base.failures??[]).filter(f=>!f.ref.slot||!changed.has(slotKey(f.ref.slot)))
